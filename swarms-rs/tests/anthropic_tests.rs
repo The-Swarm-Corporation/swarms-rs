@@ -305,6 +305,11 @@ mod integration_tests {
 
     #[async_test]
     async fn test_completion_error_handling() {
+        if !has_valid_api_key() {
+            println!("Skipping test: ANTHROPIC_API_KEY not set");
+            return;
+        }
+
         // Test with invalid API key
         let client = Anthropic::new("invalid-api-key");
         let request = CompletionRequest {
@@ -404,6 +409,11 @@ mod mock_server_tests {
 
     /// Answer one request with `body` (status 200) and return the base URL.
     async fn serve_once(body: serde_json::Value) -> String {
+        serve_once_with_status("200 OK", body.to_string()).await
+    }
+
+    /// Answer one request with a custom HTTP status line and body, returning the base URL.
+    async fn serve_once_with_status(status: &'static str, body: String) -> String {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
         tokio::spawn(async move {
@@ -426,9 +436,8 @@ mod mock_server_tests {
                     }
                 }
             }
-            let body = body.to_string();
             let response = format!(
-                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
                 body.len()
             );
             socket.write_all(response.as_bytes()).await.unwrap();
@@ -500,5 +509,49 @@ mod mock_server_tests {
             .await
             .unwrap_err();
         assert!(err.to_string().contains("max_tokens"), "{err}");
+    }
+
+    #[tokio::test]
+    async fn http_401_error_response_is_parsed_as_provider_error() {
+        let base = serve_once_with_status(
+            "401 Unauthorized",
+            json!({
+                "type": "error",
+                "error": {
+                    "type": "authentication_error",
+                    "message": "invalid x-api-key"
+                }
+            })
+            .to_string(),
+        )
+        .await;
+        let err = Anthropic::from_url(base, "invalid-api-key".to_string())
+            .completion(request())
+            .await
+            .unwrap_err();
+        match err {
+            swarms_rs::llm::CompletionError::Provider(msg) => {
+                assert!(msg.contains("authentication_error"), "{msg}");
+                assert!(msg.contains("invalid x-api-key"), "{msg}");
+            },
+            other => panic!("Expected Provider error, got: {other:?}"),
+        }
+    }
+
+    #[tokio::test]
+    async fn non_json_error_response_surfaces_status_and_body() {
+        let base =
+            serve_once_with_status("502 Bad Gateway", "upstream unavailable".to_string()).await;
+        let err = Anthropic::from_url(base, "key".to_string())
+            .completion(request())
+            .await
+            .unwrap_err();
+        match err {
+            swarms_rs::llm::CompletionError::Provider(msg) => {
+                assert!(msg.contains("502"), "{msg}");
+                assert!(msg.contains("upstream unavailable"), "{msg}");
+            },
+            other => panic!("Expected Provider error, got: {other:?}"),
+        }
     }
 }
