@@ -136,6 +136,32 @@ use super::delegation::{
 // Kept at its original path; it lives in `structs::tool` so conversations can store it.
 pub use crate::structs::tool::ToolCallOutput;
 
+fn insert_tool(
+    tools: &mut Vec<ToolDefinition>,
+    tools_impl: &DashMap<String, Arc<dyn ToolDyn>>,
+    definition: ToolDefinition,
+    tool: Arc<dyn ToolDyn>,
+) -> Result<(), String> {
+    if !is_valid_tool_name(&definition.name) {
+        return Err(format!(
+            "Tool '{}' has an invalid name and was not registered; \
+             OpenAI and Anthropic require tool names to match `^[a-zA-Z0-9_-]{{1,64}}$`",
+            definition.name
+        ));
+    }
+    if let Some(existing) = tools.iter_mut().find(|t| t.name == definition.name) {
+        tracing::warn!(
+            "Tool '{}' registered more than once; keeping the last one",
+            definition.name
+        );
+        *existing = definition.clone();
+    } else {
+        tools.push(definition.clone());
+    }
+    tools_impl.insert(definition.name, tool);
+    Ok(())
+}
+
 /// Builder pattern implementation for creating `SwarmsAgent` instances with customizable configuration.
 ///
 /// The `SwarmsAgentBuilder` provides a fluent interface for configuring all aspects of an agent
@@ -375,24 +401,7 @@ where
         definition: ToolDefinition,
         tool: Arc<dyn ToolDyn>,
     ) -> Result<(), String> {
-        if !is_valid_tool_name(&definition.name) {
-            return Err(format!(
-                "Tool '{}' has an invalid name and was not registered; \
-                 OpenAI and Anthropic require tool names to match `^[a-zA-Z0-9_-]{{1,64}}$`",
-                definition.name
-            ));
-        }
-        if let Some(existing) = self.tools.iter_mut().find(|t| t.name == definition.name) {
-            tracing::warn!(
-                "Tool '{}' registered more than once; keeping the last one",
-                definition.name
-            );
-            *existing = definition.clone();
-        } else {
-            self.tools.push(definition.clone());
-        }
-        self.tools_impl.insert(definition.name, tool);
-        Ok(())
+        insert_tool(&mut self.tools, &self.tools_impl, definition, tool)
     }
 
     /// Adds a sub-agent the model can delegate subtasks to.
@@ -1283,9 +1292,14 @@ where
 
     pub fn tool(mut self, tool: impl ToolDyn + 'static) -> Self {
         let definition = tool.definition();
-        self.tools.retain(|t| t.name != definition.name);
-        self.tools.push(definition);
-        self.tools_impl.insert(tool.name(), Arc::new(tool));
+        if let Err(err) = insert_tool(
+            &mut self.tools,
+            &self.tools_impl,
+            definition,
+            Arc::new(tool),
+        ) {
+            tracing::error!("{err}");
+        }
         self
     }
 
