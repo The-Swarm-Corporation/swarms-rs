@@ -277,6 +277,21 @@ async fn autosave_file_name_keeps_dots_in_agent_name() {
 }
 
 #[tokio::test]
+async fn saving_missing_task_state_does_not_panic() {
+    let dir = tempfile::tempdir().unwrap();
+    let agent = SwarmsAgentBuilder::new_with_model(ScriptedModel::new(vec![]))
+        .save_state_dir(dir.path().to_string_lossy())
+        .build();
+
+    agent
+        .save_task_state("never-run-task".to_string())
+        .await
+        .unwrap();
+
+    assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0);
+}
+
+#[tokio::test]
 async fn duplicate_tool_names_are_offered_once() {
     let model = ScriptedModel::new(vec![]);
     let tool_names = Arc::clone(&model.tool_names);
