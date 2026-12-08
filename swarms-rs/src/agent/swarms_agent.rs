@@ -1894,7 +1894,10 @@ where
                     task_hash
                 ));
 
-                let json = serde_json::to_string_pretty(&self.short_memory.0.get(&task).unwrap())?; // TODO: Safety?
+                let json = match self.short_memory.0.get(&task) {
+                    Some(task_memory) => serde_json::to_string_pretty(&*task_memory)?,
+                    None => return Ok(()),
+                };
                 persistence::save_to_file(&json, path).await?;
             }
             Ok(())
