@@ -198,9 +198,12 @@ use hyper_util::{
 };
 use serde::{Deserialize, Serialize};
 
-use crate::llm::{
-    self, CompletionError, Model,
-    request::{CompletionRequest, CompletionResponse},
+use crate::{
+    agent::SwarmsAgentBuilder,
+    llm::{
+        self, CompletionError, Model,
+        request::{CompletionRequest, CompletionResponse},
+    },
 };
 
 /// Model used when none is specified.
@@ -345,6 +348,11 @@ impl Anthropic {
     pub fn with_effort<S: Into<String>>(mut self, effort: S) -> Self {
         self.effort = Some(effort.into());
         self
+    }
+
+    /// Returns a [`SwarmsAgentBuilder`] configured with a clone of this client.
+    pub fn agent_builder(&self) -> SwarmsAgentBuilder<Self> {
+        SwarmsAgentBuilder::new_with_model(self.clone())
     }
 
     /// Helper function to create Anthropic client with cached fields for performance

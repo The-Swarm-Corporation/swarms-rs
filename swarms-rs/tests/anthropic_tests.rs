@@ -17,6 +17,7 @@ use swarms_rs::llm::Model;
 use swarms_rs::llm::completion::{AssistantContent, Message};
 use swarms_rs::llm::provider::anthropic::*;
 use swarms_rs::llm::request::{CompletionRequest, ToolDefinition};
+use swarms_rs::structs::agent::Agent;
 
 // ============================================================================
 // Unit Tests (No API Calls Required)
@@ -116,6 +117,18 @@ mod unit_tests {
         let client = Anthropic::new("test-key");
         // This tests that Anthropic implements the Model trait
         let _model: &dyn Model<RawCompletionResponse = _> = &client;
+    }
+
+    #[test]
+    fn test_agent_builder() {
+        let client = Anthropic::new("test-key").set_model("claude-haiku-4-5");
+        let agent = client
+            .agent_builder()
+            .agent_name("ClaudeAgent")
+            .system_prompt("Be concise.")
+            .build();
+        assert_eq!(agent.name(), "ClaudeAgent");
+        assert_eq!(agent.get_system_prompt(), Some("Be concise."));
     }
 
     #[test]
@@ -500,5 +513,21 @@ mod mock_server_tests {
             .await
             .unwrap_err();
         assert!(err.to_string().contains("max_tokens"), "{err}");
+    }
+
+    #[tokio::test]
+    async fn agent_builder_runs_against_mock_server() {
+        let base = serve_once(message(
+            json!([{"type": "text", "text": "hello from claude"}]),
+            "end_turn",
+        ))
+        .await;
+        let agent = Anthropic::from_url(base, "key".to_string())
+            .agent_builder()
+            .agent_name("ClaudeAgent")
+            .max_loops(1)
+            .build();
+        let output = agent.run("Hi".to_string()).await.unwrap();
+        assert!(output.contains("hello from claude"), "{output}");
     }
 }
