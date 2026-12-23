@@ -114,7 +114,7 @@ use crate::{
     },
     log_agent, log_error_ctx, log_llm, log_memory, log_perf, log_task,
     structs::{
-        conversation::{AgentConversation, AgentShortMemory, Role},
+        conversation::{AgentConversation, AgentShortMemory, Content, Role},
         persistence,
         tool::{MCPTool, Tool, ToolDyn},
     },
@@ -920,6 +920,30 @@ where
     /// Handoff targets, keyed by the name of the tool that transfers to them (not serialized)
     #[serde(skip)]
     handoffs: HashMap<String, Arc<dyn Agent>>,
+}
+
+/// The last assistant turn that says something, as plain text without its stored timestamp.
+fn final_reply(conversation: &AgentConversation) -> Option<String> {
+    let evaluator = ToolDyn::name(&TaskEvaluator);
+    conversation
+        .history
+        .iter()
+        .rev()
+        .filter(|message| matches!(message.role, Role::Assistant(_)))
+        .map(|message| match &message.content {
+            Content::Text(text) => match text.split_once('\n') {
+                Some((stamp, reply)) if stamp.starts_with("Timestamp(millis): ") => {
+                    reply.trim().to_string()
+                },
+                _ => text.trim().to_string(),
+            },
+            Content::ToolCalls { text, outputs, .. } => {
+                let results = outputs.iter().filter(|output| output.name != evaluator);
+                let parts = text.iter().cloned().chain(results.map(ToString::to_string));
+                parts.collect::<Vec<_>>().join("\n\n").trim().to_string()
+            },
+        })
+        .find(|reply| !reply.is_empty())
 }
 
 fn build_panel(title: &str, rows: &[String]) -> String {
@@ -1812,6 +1836,14 @@ where
             self.print_task_complete(&task, &final_result);
 
             Ok(final_result)
+        })
+    }
+
+    fn answer(&self, task: String) -> BoxFuture<'_, Result<String, AgentError>> {
+        Box::pin(async move {
+            let transcript = self.run(task.clone()).await?;
+            let reply = self.conversation(&task).as_ref().and_then(final_reply);
+            Ok(reply.unwrap_or(transcript))
         })
     }
 

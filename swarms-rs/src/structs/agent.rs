@@ -256,6 +256,11 @@ pub trait Agent: Send + Sync {
     /// Runs the autonomous agent loop to complete the given task.
     fn run(&self, task: String) -> BoxFuture<'_, Result<String, AgentError>>;
 
+    /// Runs the task and returns only the final reply, without the conversation around it.
+    fn answer(&self, task: String) -> BoxFuture<'_, Result<String, AgentError>> {
+        self.run(task)
+    }
+
     /// Run multiple tasks concurrently
     fn run_multiple_tasks(
         &mut self,

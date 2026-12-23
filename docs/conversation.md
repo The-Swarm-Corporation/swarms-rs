@@ -157,6 +157,8 @@ fn main() {
 }
 ```
 
+`agent.run(task)` returns that whole conversation as text. To get only the agent's final reply, call `agent.answer(task)`.
+
 Because memory is keyed by task text, running the same task string twice on the same agent continues the earlier conversation instead of starting a new one. Use distinct task strings, or a new agent, when you want a fresh start.
 
 To send a conversation to a model yourself, convert it: `let messages: Vec<swarms_rs::llm::completion::Message> = (&conversation).into();`. Each message becomes a user or assistant message whose text is `name: content`.
