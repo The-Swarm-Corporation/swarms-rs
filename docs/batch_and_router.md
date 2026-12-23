@@ -122,13 +122,14 @@ async fn main() -> anyhow::Result<()> {
 
 ## SwarmRouter
 
-`SwarmRouter` builds one of three structures from a `SwarmRouterConfig` and runs tasks on it.
+`SwarmRouter` builds one of the structures below from a `SwarmRouterConfig` and runs tasks on it.
 
 | `SwarmType` | Runs as | Agents |
 |-------------|---------|--------|
 | `SequentialWorkflow` (default) | `SequentialWorkflow` | One after another, each getting the previous agent's output |
 | `ConcurrentWorkflow` | `ConcurrentWorkflow` | All at once on the same task |
 | `AgentRearrange` | `AgentRearrange` | Following `flow`, e.g. `"Researcher -> Writer, Reviewer"` |
+| `HierarchicalSwarm` | `HierarchicalSwarm` | As `director` decides: it assigns orders, reviews the results and writes the answer |
 
 `SwarmType` implements `Deserialize`, so it can come from a config file: `"ConcurrentWorkflow"` in JSON parses to `SwarmType::ConcurrentWorkflow`.
 
@@ -185,21 +186,22 @@ For a one-off run, `swarm_router(task, config)` creates the router and runs a si
 | `swarm_type` | `SequentialWorkflow` | Which structure to build |
 | `agents` | empty | The agents; at least one is required |
 | `rules` | `None` | Text appended to every agent's system prompt under `### SWARM RULES ###` |
+| `director` | `None` | Required for `HierarchicalSwarm`; the model the director runs on. `rules` apply to it too |
 | `multi_agent_collab_prompt` | `true` | Appends the built-in multi-agent collaboration prompt to every agent's system prompt |
 | `flow` | `None` | Required for `AgentRearrange`; uses agent names |
-| `max_loops` | `None` | Loops for `AgentRearrange` (defaults to 1) |
+| `max_loops` | `None` | Loops for `AgentRearrange` (defaults to 1), or the most rounds of orders for `HierarchicalSwarm` (defaults to 3) |
 
 ### What you get back
 
-- `run(task)` returns `Result<AgentConversation, SwarmRouterError>`. For the sequential and concurrent types, the conversation starts with the task as a `User` message, followed by one `Assistant` message per agent. For the concurrent type, those messages are in the order the agents finished. `AgentRearrange` conversations start with the task under the name `System`.
-- `batch_run(tasks)` returns `Result<DashMap<String, AgentConversation>, SwarmRouterError>`, keyed by task. The concurrent type runs the tasks at the same time and leaves failed tasks out of the map. The sequential and rearrange types run tasks one at a time and stop with an error at the first failure.
+- `run(task)` returns `Result<AgentConversation, SwarmRouterError>`. For the sequential and concurrent types, the conversation starts with the task as a `User` message, followed by one `Assistant` message per agent. For the concurrent type, those messages are in the order the agents finished. `AgentRearrange` conversations start with the task under the name `System`. A `HierarchicalSwarm` conversation holds each round's orders and results, and ends with the director's answer.
+- `batch_run(tasks)` returns `Result<DashMap<String, AgentConversation>, SwarmRouterError>`, keyed by task. The concurrent type runs the tasks at the same time and leaves failed tasks out of the map. The other types run tasks one at a time and stop with an error at the first failure.
 
 ### Errors
 
 | Variant | When |
 |---------|------|
-| `ValidationError` | `new_with_config` got no agents |
-| `SequentialWorkflowError` / `ConcurrentWorkflowError` / `AgentRearrangeError` | The workflow failed, e.g. an `AgentRearrange` without a `flow` fails with "Flow cannot be empty" |
+| `ValidationError` | `new_with_config` got no agents, or a `HierarchicalSwarm` without a `director` |
+| `SequentialWorkflowError` / `ConcurrentWorkflowError` / `AgentRearrangeError` / `HierarchicalSwarmError` | The workflow failed, e.g. an `AgentRearrange` without a `flow` fails with "Flow cannot be empty" |
 
 ### Limitations
 

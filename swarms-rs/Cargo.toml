@@ -142,6 +142,10 @@ name = "concurrent_workflow_run_batch"
 path = "examples/multiple_agent/concurrent_workflow_run_batch.rs"
 
 [[example]]
+name = "hierarchical_swarm"
+path = "examples/multiple_agent/hierarchical_swarm.rs"
+
+[[example]]
 name = "graph_workflow"
 path = "examples/multiple_agent/graph_workflow.rs"
 
