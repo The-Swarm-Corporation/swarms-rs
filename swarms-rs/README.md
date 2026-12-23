@@ -473,6 +473,36 @@ async fn main() -> Result<()> {
 }
 ```
 
+### MixtureOfAgents
+
+Several agents answer the same task in parallel, and an aggregator merges their answers into one. With more than one layer, each layer improves on the answers of the one before:
+
+```rust
+use swarms_rs::agent::SwarmsAgentBuilder;
+use swarms_rs::structs::mixture_of_agents::MixtureOfAgents;
+
+#[tokio::main]
+async fn main() -> anyhow::Result<()> {
+    let claude = SwarmsAgentBuilder::new("anthropic/claude-opus-5-5")?.agent_name("Claude").build();
+    let gpt = SwarmsAgentBuilder::new("openai/gpt-5.5")?.agent_name("GPT").build();
+    let editor = SwarmsAgentBuilder::new("anthropic/claude-opus-5-5")?.agent_name("Editor").build();
+
+    let mixture = MixtureOfAgents::builder(Box::new(editor))
+        .add_agent(Box::new(claude))
+        .add_agent(Box::new(gpt))
+        .layers(2)
+        .build();
+
+    let conversation = mixture.run("How should I secure a Kubernetes cluster?").await?;
+    if let Some(answer) = conversation.history.last() {
+        println!("{}", answer.content);
+    }
+    Ok(())
+}
+```
+
+A run makes one call per agent and layer, plus one for the aggregator. An agent that fails is skipped, unless every agent in the layer fails. Run the example with `cargo run --example mixture_of_agents`.
+
 ### Sub-agents and handoffs
 
 An agent can work with other agents in two ways:
@@ -567,6 +597,7 @@ swarms-rs/
 │   │   │   ├── sequential_workflow.rs    # Agents in a chain, each building on the last
 │   │   │   ├── concurrent_workflow.rs    # Agents working on the same task in parallel
 │   │   │   ├── graph_workflow.rs         # A DAG of agents with conditional edges
+│   │   │   ├── mixture_of_agents.rs      # Parallel answers merged by an aggregator
 │   │   │   ├── rearrange.rs              # AgentRearrange: flows such as "a -> b, c"
 │   │   │   ├── execute_agent_batch.rs    # Run many tasks across many agents
 │   │   │   │
@@ -594,6 +625,7 @@ swarms-rs/
 | **Tools** | Turn any Rust function into a tool with `#[tool]`, or connect MCP servers |
 | **Sequential workflows** | Agents run in a chain, each building on the previous agent's output |
 | **Concurrent workflows** | Several agents work on the same task in parallel |
+| **Mixture of agents** | Several agents answer the same task, and an aggregator merges their answers |
 | **Graph workflows** | Connect agents in a graph with conditional edges |
 | **Agent rearrange** | Describe a flow as a string, such as `"researcher -> writer, editor"` |
 | **Swarm router** | Choose the multi-agent structure at runtime |

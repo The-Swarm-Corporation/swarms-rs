@@ -380,10 +380,11 @@ fn test_swarm_router_config_none_rules() {
 
 #[test]
 fn test_swarm_type_all_variants() {
-    // Test that all three variants can be deserialized
+    // Test that every variant can be deserialized
     let variants = vec![
         r#""SequentialWorkflow""#,
         r#""ConcurrentWorkflow""#,
+        r#""MixtureOfAgents""#,
         r#""AgentRearrange""#,
     ];
 
@@ -480,6 +481,36 @@ impl swarms_rs::llm::Model for EchoModel {
             })
         })
     }
+}
+
+fn echo_agent(name: &str) -> swarms_rs::agent::SwarmsAgent<EchoModel> {
+    swarms_rs::agent::SwarmsAgentBuilder::new_with_model(EchoModel)
+        .agent_name(name)
+        .build()
+}
+
+#[tokio::test]
+async fn test_router_runs_a_mixture_of_agents() {
+    let mut config =
+        SwarmRouterConfig::with_agents(vec![echo_agent("first"), echo_agent("second")]);
+    config.swarm_type = SwarmType::MixtureOfAgents;
+    assert!(matches!(
+        SwarmRouter::new_with_config(config),
+        Err(SwarmRouterError::ValidationError(_))
+    ));
+
+    let mut config =
+        SwarmRouterConfig::with_agents(vec![echo_agent("first"), echo_agent("second")]);
+    config.swarm_type = SwarmType::MixtureOfAgents;
+    config.aggregator = Some(echo_agent("merger"));
+    config.max_loops = Some(2);
+    let router = SwarmRouter::new_with_config(config).unwrap();
+
+    let results = router.batch_run(vec!["hello".to_string()]).await.unwrap();
+    let conversation = results.get("hello").unwrap();
+    assert_eq!(conversation.history.len(), 6);
+    let last = conversation.history.last().unwrap();
+    assert_eq!(last.role.to_string(), "merger(Assistant)");
 }
 
 #[tokio::test]
