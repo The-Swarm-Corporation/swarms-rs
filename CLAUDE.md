@@ -37,16 +37,25 @@ Full specification: the [WARP Git Message Skill](https://swarms.world/prompt/32d
 
 ---
 
-## Contributing: Disclose AI authorship (required)
+## Contributing: State the coding agent, truthfully (required)
 
-Every commit, PR and issue that an AI agent wrote, in whole or in part, must say so. The disclosure must be accurate: name the agent and the **exact model version** that actually did the work (for example, `Claude Opus 5.5`, `GPT-5.4`, or `Gemini 2.5 Pro`, not just a family name like `Claude`, `GPT`, or `Gemini`). Never leave it out, and never name a different agent or model. **All PRs must specify the exact model version used, or they will be rejected and closed.**
+**Every PR must say exactly which coding agent made it and which exact model version it ran.** Name the agent (for example `Claude Code`, `Cursor`, `Codex`, `Copilot`, `Devin`) and the exact model version (for example `Claude Opus 5.5`, `GPT-5.4`, or `Gemini 2.5 Pro`, not just a family name like `Claude`, `GPT`, or `Gemini`). This applies to every PR an agent worked on, in whole or in part. A PR written entirely by a person says so instead: `Written without a coding agent.` **PRs that leave this out will be rejected and closed.** Commits and issues follow the same rule.
+
+**Never lie about authorship.** The disclosure must name the agent and model that actually did the work.
+
+- Do not name a different agent or model, an older or newer version, or a vaguer family name.
+- Do not claim a person wrote work an agent wrote, in whole or in part.
+- Do not strip or rewrite the markers your agent adds.
+- When several agents or models worked on one PR, name every one.
+
+A PR caught misstating its agent or model is closed without review, and its author's other open PRs are reviewed again.
 
 - **Commits:** end the message with a co-author trailer naming the exact model version.
   ```
   Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
   ```
   Other agents use the trailer they add by default, for example `Co-authored-by: Cursor <cursoragent@cursor.com>`.
-- **PRs and issues:** end the body with a line naming the agent and the **exact model version**. PRs missing the exact model version will be rejected and closed.
+- **PRs and issues:** end the body with a line naming the agent and the **exact model version**. PRs missing it will be rejected and closed.
   ```
   🤖 Generated with [Claude Code](https://claude.com/claude-code) (Claude Opus 5.5)
   ```
@@ -64,7 +73,7 @@ Only PRs made with the latest generation of frontier models are accepted. A PR m
 - **Older generations are not accepted**, for example Claude Opus 5, Claude Fable 5.1 or any Claude 4 model.
 - **Smaller tiers are not accepted**, even from the latest generation: Claude Sonnet and Claude Haiku, and other providers' mini, flash or lite models.
 - **Every commit counts.** If any commit in a PR was made by a model that is not accepted, the whole PR is treated as made by it, even when later commits use a latest model.
-- **Name the model.** A PR that does not state its exact model version, as the section above requires, is treated as made by an older model and closed.
+- **Name the model.** A PR that does not state its agent and exact model version, as the section above requires, is treated as made by an older model and closed.
 
 Closed PRs get a comment saying why. Redo the change with a latest frontier model and open a new PR.
 
