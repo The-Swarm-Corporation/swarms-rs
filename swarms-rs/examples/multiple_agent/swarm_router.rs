@@ -74,8 +74,7 @@ async fn main() -> Result<()> {
                 .to_string(),
         ),
         multi_agent_collab_prompt: true,
-        flow: None,
-        max_loops: None,
+        ..Default::default()
     };
 
     // Run sequential workflow
@@ -143,8 +142,7 @@ async fn main() -> Result<()> {
                 .to_string(),
         ),
         multi_agent_collab_prompt: true,
-        flow: None,
-        max_loops: None,
+        ..Default::default()
     };
 
     // Run concurrent workflow

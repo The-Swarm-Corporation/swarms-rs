@@ -145,6 +145,35 @@ async fn tool_call_after_text_is_executed() {
 }
 
 #[tokio::test]
+async fn answer_returns_only_the_final_reply() {
+    let text = AssistantContent::text;
+    let finish = call("1", "task_evaluator", json!({"status": "Complete"}));
+    for (replies, expected) in [
+        (vec![vec![text("42")]], "42"),
+        (
+            vec![vec![text("draft")], vec![text("line 1\nline 2")]],
+            "line 1\nline 2",
+        ),
+        (vec![vec![text("42")], vec![finish.clone()]], "42"),
+        (vec![vec![text("42"), finish]], "42"),
+        (
+            vec![vec![text("Looking."), call("1", "missing", json!({}))]],
+            "Looking.\n\n[Tool name]: missing\n[Tool args]: {}\n[Tool result]: Tool not found",
+        ),
+    ] {
+        let max_loops = replies.len() as u32;
+        let model = ScriptedModel::new(replies.into_iter().map(Ok).collect());
+        let agent = SwarmsAgentBuilder::new_with_model(model)
+            .max_loops(max_loops)
+            .build();
+        assert_eq!(
+            agent.answer("the task".to_string()).await.unwrap(),
+            expected
+        );
+    }
+}
+
+#[tokio::test]
 async fn failing_model_returns_error_instead_of_the_task() {
     let model = ScriptedModel::new(vec![Err("bad key".into()), Err("bad key".into())]);
     let calls = Arc::clone(&model.calls);
