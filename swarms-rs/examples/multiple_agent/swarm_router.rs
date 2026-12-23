@@ -1,8 +1,6 @@
-use std::env;
-
 use anyhow::Result;
 use swarms_rs::{
-    llm::provider::openai::OpenAI,
+    llm::ModelRouter,
     structs::swarms_router::{SwarmRouter, SwarmRouterConfig, SwarmType},
 };
 use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt};
@@ -20,9 +18,7 @@ async fn main() -> Result<()> {
         )
         .init();
 
-    // Initialize OpenAI client
-    let api_key = env::var("OPENAI_API_KEY").unwrap();
-    let client = OpenAI::from_url("https://api.openai.com/v1", &api_key).set_model("gpt-4o-mini");
+    let client = ModelRouter::new("openai/gpt-4o-mini")?;
 
     // Example 1: Sequential Workflow for Research Analysis
     println!("\n=== Running Sequential Workflow Example ===\n");

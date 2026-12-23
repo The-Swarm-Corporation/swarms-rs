@@ -13,12 +13,13 @@
 use std::env;
 
 use anyhow::Result;
-use swarms_rs::llm::provider::openrouter::OpenRouter;
+use swarms_rs::llm::ModelRouter;
 use swarms_rs::structs::agent::Agent;
 use swarms_rs::structs::sequential_workflow::SequentialWorkflow;
 
-fn model_from_env(var: &str, default: &str) -> String {
-    env::var(var).unwrap_or_else(|_| default.to_string())
+fn model_from_env(var: &str, default: &str) -> Result<ModelRouter> {
+    let model = env::var(var).unwrap_or_else(|_| default.to_string());
+    Ok(ModelRouter::new(format!("openrouter/{model}"))?)
 }
 
 #[tokio::main]
@@ -26,15 +27,8 @@ async fn main() -> Result<()> {
     dotenv::dotenv().ok();
     swarms_rs::logging::init_logger();
 
-    let client = OpenRouter::from_env().with_app_name("swarms-rs pipeline");
-
     // Fast, long-context model gathers the facts.
-    let researcher = client
-        .clone()
-        .set_model(model_from_env(
-            "OPENROUTER_RESEARCH_MODEL",
-            "google/gemini-3.8-flash",
-        ))
+    let researcher = model_from_env("OPENROUTER_RESEARCH_MODEL", "google/gemini-3.8-flash")?
         .agent_builder()
         .agent_name("Researcher")
         .system_prompt(
@@ -45,12 +39,7 @@ async fn main() -> Result<()> {
         .build();
 
     // Strong writer turns the notes into an article.
-    let writer = client
-        .clone()
-        .set_model(model_from_env(
-            "OPENROUTER_WRITER_MODEL",
-            "anthropic/claude-opus-5.5",
-        ))
+    let writer = model_from_env("OPENROUTER_WRITER_MODEL", "anthropic/claude-opus-5.5")?
         .agent_builder()
         .agent_name("Writer")
         .system_prompt(
@@ -61,8 +50,7 @@ async fn main() -> Result<()> {
         .build();
 
     // A different model family reviews the draft, which catches different mistakes.
-    let editor = client
-        .set_model(model_from_env("OPENROUTER_EDITOR_MODEL", "openai/gpt-5.5"))
+    let editor = model_from_env("OPENROUTER_EDITOR_MODEL", "openai/gpt-5.5")?
         .agent_builder()
         .agent_name("Editor")
         .system_prompt(

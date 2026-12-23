@@ -1,6 +1,6 @@
 use swarms_rs::{
     agent::SwarmsAgentBuilder,
-    llm::provider::openai::OpenAI,
+    llm::ModelRouter,
     structs::{
         agent::AgentConfig,
         execute_agent_batch::{AgentBatchExecutor, BatchConfigBuilder},
@@ -12,8 +12,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     // Initialize logging
     tracing_subscriber::fmt::init();
 
-    // Create OpenAI model
-    let openai = OpenAI::new("gpt-4o-mini".to_string());
+    let openai = ModelRouter::new("openai/gpt-4o-mini")?;
 
     // Create multiple agents with different roles
     let researcher_agent = SwarmsAgentBuilder::new_with_model(openai.clone())

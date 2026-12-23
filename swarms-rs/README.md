@@ -44,7 +44,7 @@ Swarms Rust is the first-ever enterprise-grade, production-ready multi-agent orc
 
 - Rust (latest stable version recommended)
 - Cargo package manager
-- An API key for your LLM provider (OpenAI, DeepSeek, Anthropic etc.)
+- An API key for any [supported LLM provider](docs/model_router.md#providers), or a local server such as Ollama
 
 
 ----------
@@ -101,10 +101,8 @@ OPENROUTER_API_KEY=""
 An agent is an entity powered by an LLM equipped with tools and memory that can run autonomously to automate issues. Here's an example:
 
 ```rust
-use std::env;
-
 use anyhow::Result;
-use swarms_rs::{llm::provider::openai::OpenAI, structs::agent::Agent};
+use swarms_rs::{ModelRouter, structs::agent::Agent};
 use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt};
 
 #[tokio::main]
@@ -119,9 +117,7 @@ async fn main() -> Result<()> {
         )
         .init();
 
-    let base_url = env::var("DEEPSEEK_BASE_URL").unwrap();
-    let api_key = env::var("DEEPSEEK_API_KEY").unwrap();
-        let client = OpenAI::from_url(base_url, api_key).set_model("deepseek-chat");
+    let client = ModelRouter::new("deepseek/deepseek-chat")?;
     let agent = client
         .agent_builder()
         .system_prompt(
@@ -164,45 +160,18 @@ async fn main() -> Result<()> {
 
 ```
 
-### Any provider by model name
+### Any provider, one client
 
-`AnyModel` picks the provider from the model name, so switching providers is a one-string change. It reads the matching API key from the environment, and tools work the same way on every provider:
-
-```rust
-use swarms_rs::llm::provider::any::AnyModel;
-
-let agent = AnyModel::from_model_name("anthropic/claude-opus-5-5")?  // or "openai/gpt-5.5",
-    .agent_builder()                                                // "deepseek/deepseek-chat",
-    .system_prompt("You are a helpful assistant.")                  // "google/gemini-3.8-flash", ...
-    .build();
-```
-
-| Model name | Provider | API key |
-|------------|----------|---------|
-| `openai/...`, or bare `gpt-*`, `o1*`, `o3*`, `o4*` | OpenAI | `OPENAI_API_KEY` |
-| `anthropic/...`, or bare `claude-*` | Anthropic | `ANTHROPIC_API_KEY` |
-| `deepseek/...`, or bare `deepseek-*` | DeepSeek | `DEEPSEEK_API_KEY` |
-| `openrouter/...`, or any other `vendor/model` (Google, Meta, Mistral, ...) | OpenRouter | `OPENROUTER_API_KEY` |
-
-### OpenRouter
-
-[OpenRouter](https://openrouter.ai) gives you one API key and one API for models from Anthropic, OpenAI, Google, Meta, Mistral, DeepSeek, xAI and more. `OpenRouter` implements the same `Model` trait as the other providers, so it works with tools, MCP servers and every multi-agent structure. Pick any model ID from [openrouter.ai/models](https://openrouter.ai/models), or keep the default `openrouter/auto` and let OpenRouter choose a model for each prompt.
-
-| Variable | Required | Purpose |
-|----------|----------|---------|
-| `OPENROUTER_API_KEY` | Yes | Your OpenRouter key |
-| `OPENROUTER_API_BASE` | No | Override the API base (default `https://openrouter.ai/api/v1`) |
-| `OPENROUTER_APP_URL` / `OPENROUTER_APP_NAME` | No | Credit your app on openrouter.ai rankings |
-
-#### A single agent
+`ModelRouter` picks the provider from a `provider/model` name, so switching providers is a one-string change. It reads the matching API key from the environment, and tools and images work the same way everywhere:
 
 ```rust
-use swarms_rs::llm::provider::openrouter::OpenRouter;
+use swarms_rs::ModelRouter;
 use swarms_rs::structs::agent::Agent;
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
-    let agent = OpenRouter::from_env_with_model("anthropic/claude-opus-5.5")
+    // Or "openai/gpt-5.5", "gemini/gemini-3.8-flash", "ollama/llama3.2", ...
+    let agent = ModelRouter::new("anthropic/claude-opus-5-5")?
         .agent_builder()
         .agent_name("Researcher")
         .system_prompt("You are a concise research assistant.")
@@ -213,13 +182,23 @@ async fn main() -> anyhow::Result<()> {
 }
 ```
 
+It supports 26 providers:
+
+| Kind | Prefixes |
+|------|----------|
+| Model makers | `openai`, `anthropic`, `gemini`, `deepseek`, `mistral`, `xai`, `cohere`, `moonshot`, `dashscope` (Qwen), `zai` (GLM), `perplexity` |
+| Hosted models | `openrouter`, `groq`, `together_ai`, `fireworks_ai`, `cerebras`, `deepinfra`, `sambanova`, `nvidia_nim`, `huggingface`, `azure` |
+| Your own server | `ollama`, `lm_studio`, `vllm`, `litellm_proxy`, `openai_compatible` |
+
+Any other `vendor/model` name, such as `google/gemini-3.8-flash`, goes through [OpenRouter](https://openrouter.ai). See the [ModelRouter guide](docs/model_router.md) for each provider's environment variables, retries, reasoning effort, images and documents.
+
 #### An agent with tools
 
-Tools defined with `#[tool]` work with any OpenRouter model that supports tool calling, so switching models doesn't touch the tools:
+Tools defined with `#[tool]` work with any model that supports tool calling, so switching models doesn't touch the tools:
 
 ```rust
 use swarms_macro::tool;
-use swarms_rs::llm::provider::openrouter::OpenRouter;
+use swarms_rs::ModelRouter;
 use swarms_rs::structs::agent::Agent;
 
 #[derive(Debug, thiserror::Error)]
@@ -241,7 +220,7 @@ fn convert_temperature(value: f64, to: String) -> Result<f64, UnknownUnit> {
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
-    let agent = OpenRouter::from_env_with_model("openai/gpt-5.5")
+    let agent = ModelRouter::new("openai/gpt-5.5")?
         .agent_builder()
         .system_prompt("Use the tools for unit conversions instead of guessing.")
         .add_tool(ConvertTemperature)
@@ -253,80 +232,32 @@ async fn main() -> anyhow::Result<()> {
 }
 ```
 
-#### A panel of models from different providers
+#### A pipeline with a different model per stage
 
-One client, one key, and a different model per agent. A `ConcurrentWorkflow` asks them all the same question at once:
-
-```rust
-use swarms_rs::llm::provider::openrouter::OpenRouter;
-use swarms_rs::structs::agent::Agent;
-use swarms_rs::structs::concurrent_workflow::ConcurrentWorkflow;
-
-#[tokio::main]
-async fn main() -> anyhow::Result<()> {
-    let client = OpenRouter::from_env();
-    let models = ["anthropic/claude-opus-5.5", "openai/gpt-5.5", "google/gemini-3.8-flash"];
-
-    let agents: Vec<Box<dyn Agent>> = models
-        .iter()
-        .map(|model| {
-            Box::new(
-                client
-                    .clone()
-                    .set_model(*model)
-                    .agent_builder()
-                    .agent_name(*model)
-                    .system_prompt("Answer in at most three sentences and commit to a position.")
-                    .build(),
-            ) as Box<dyn Agent>
-        })
-        .collect();
-
-    let workflow = ConcurrentWorkflow::builder()
-        .name("ModelPanel")
-        .agents(agents)
-        .build();
-
-    let result = workflow
-        .run("Should a new backend service start as a monolith or as microservices?")
-        .await?;
-    for message in &result.history {
-        println!("── {} ──\n{}\n", message.role, message.content);
-    }
-    Ok(())
-}
-```
-
-#### A multi-model pipeline
-
-Each stage of a `SequentialWorkflow` can run on the model best suited to it, such as a fast long-context model for research, a strong writer, and a different model family as the editor:
+Each stage of a `SequentialWorkflow` can run on the model best suited to it, such as a fast long-context model for research, a strong writer, and a different model family as the editor. A `ConcurrentWorkflow` takes the same list of agents and asks them all at once:
 
 ```rust
-use swarms_rs::llm::provider::openrouter::OpenRouter;
+use swarms_rs::ModelRouter;
 use swarms_rs::structs::agent::Agent;
 use swarms_rs::structs::sequential_workflow::SequentialWorkflow;
 
+fn stage(model: &str, name: &str, prompt: &str) -> anyhow::Result<Box<dyn Agent>> {
+    let agent = ModelRouter::new(model)?
+        .agent_builder()
+        .agent_name(name)
+        .system_prompt(prompt)
+        .build();
+    Ok(Box::new(agent))
+}
+
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
-    let client = OpenRouter::from_env();
-    let stage = |model: &str, name: &str, prompt: &str| -> Box<dyn Agent> {
-        Box::new(
-            client
-                .clone()
-                .set_model(model)
-                .agent_builder()
-                .agent_name(name)
-                .system_prompt(prompt)
-                .build(),
-        )
-    };
-
     let workflow = SequentialWorkflow::builder()
-        .name("OpenRouterPipeline")
+        .name("Article Pipeline")
         .agents(vec![
-            stage("google/gemini-3.8-flash", "Researcher", "List the key facts as bullet points."),
-            stage("anthropic/claude-opus-5.5", "Writer", "Turn the notes into a 300-word article."),
-            stage("openai/gpt-5.5", "Editor", "Fix errors and return only the final article."),
+            stage("gemini/gemini-3.8-flash", "Researcher", "List the key facts as bullet points.")?,
+            stage("anthropic/claude-opus-5-5", "Writer", "Turn the notes into a 300-word article.")?,
+            stage("openai/gpt-5.5", "Editor", "Fix errors and return only the final article.")?,
         ])
         .build();
 
@@ -338,7 +269,9 @@ async fn main() -> anyhow::Result<()> {
 }
 ```
 
-#### Run the OpenRouter examples
+#### Run the examples with one key
+
+[OpenRouter](https://openrouter.ai) serves models from every major provider behind one key, so these need only `OPENROUTER_API_KEY`:
 
 ```bash
 export OPENROUTER_API_KEY="sk-or-..."
@@ -379,10 +312,8 @@ The full sources are in [`examples/single_agent`](swarms-rs/examples/single_agen
 ### Full MCP Agent Example
 
 ```rust
-use std::env;
-
 use anyhow::Result;
-use swarms_rs::{llm::provider::openai::OpenAI, structs::agent::Agent};
+use swarms_rs::{ModelRouter, structs::agent::Agent};
 use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt};
 
 #[tokio::main]
@@ -397,9 +328,7 @@ async fn main() -> Result<()> {
         )
         .init();
 
-    let base_url = env::var("DEEPSEEK_BASE_URL").unwrap();
-    let api_key = env::var("DEEPSEEK_API_KEY").unwrap();
-    let client = OpenAI::from_url(base_url, api_key).set_model("deepseek-chat");
+    let client = ModelRouter::new("deepseek/deepseek-chat")?;
     let agent = client
         .agent_builder()
         .system_prompt("You are a helpful assistant.")
@@ -447,10 +376,8 @@ This is an example of utilizing the `ConcurrentWorkflow` to concurrently execute
 
 
 ```rust
-use std::env;
-
 use anyhow::Result;
-use swarms_rs::llm::provider::openai::OpenAI;
+use swarms_rs::ModelRouter;
 use swarms_rs::structs::concurrent_workflow::ConcurrentWorkflow;
 
 #[tokio::main]
@@ -464,9 +391,7 @@ async fn main() -> Result<()> {
         .finish();
     tracing::subscriber::set_global_default(subscriber)?;
 
-    let base_url = env::var("DEEPSEEK_BASE_URL").unwrap();
-    let api_key = env::var("DEEPSEEK_API_KEY").unwrap();
-    let client = OpenAI::from_url(base_url, api_key).set_model("deepseek-chat");
+    let client = ModelRouter::new("deepseek/deepseek-chat")?;
 
     // Create specialized trading agents with independent roles
     let market_analysis_agent = client
@@ -556,12 +481,12 @@ An agent can work with other agents in two ways:
 - **Handoffs** (`add_handoff`): the model gets a `transfer_to_<name>` tool. Calling it passes the task, a note on context, and the conversation so far to the other agent, which takes over; the calling agent stops and its output ends with that agent's answer.
 
 ```rust
-use swarms_rs::llm::provider::openrouter::OpenRouter;
+use swarms_rs::ModelRouter;
 use swarms_rs::structs::agent::Agent;
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
-    let client = OpenRouter::from_env_with_model("anthropic/claude-opus-5.5");
+    let client = ModelRouter::new("anthropic/claude-opus-5-5")?;
 
     let researcher = client
         .agent_builder()
@@ -611,7 +536,7 @@ To run the graph workflow example:
 cargo run --example graph_workflow
 ```
 
-Most examples read the `DEEPSEEK_API_KEY` and `DEEPSEEK_BASE_URL` environment variables; the `openrouter_*` examples read `OPENROUTER_API_KEY` (see [OpenRouter](#openrouter)).
+Most examples read the `DEEPSEEK_API_KEY` environment variable; the `openrouter_*` examples read `OPENROUTER_API_KEY`.
 
 ----
 
@@ -631,10 +556,7 @@ swarms-rs/
 │   │   ├── llm/                      # LLM integration
 │   │   │   ├── completion.rs         # Message and content types shared by every provider
 │   │   │   ├── request.rs            # CompletionRequest, CompletionResponse, ToolDefinition
-│   │   │   └── provider/
-│   │   │       ├── openai.rs         # OpenAI and OpenAI-compatible APIs (DeepSeek, vLLM, ...)
-│   │   │       ├── anthropic.rs      # Anthropic Claude
-│   │   │       └── openrouter.rs     # OpenRouter: one key for models from every major provider
+│   │   │   └── model_router.rs       # ModelRouter: one client for every LLM provider
 │   │   ├── structs/
 │   │   │   ├── agent.rs              # Agent trait and AgentConfig
 │   │   │   ├── tool.rs               # Tool traits and MCP tools
@@ -660,7 +582,7 @@ swarms-rs/
 │   └── tests/
 ├── swarms-macro/                     # The #[tool] procedural macro
 ├── examples/                         # Standalone example crates (MCP servers, Binance agent, ...)
-└── docs/                             # Translated READMEs and provider guides
+└── docs/                             # Guides and translated READMEs
 ```
 
 # Features
@@ -668,7 +590,7 @@ swarms-rs/
 | Feature | What it does |
 |---------|--------------|
 | **Agents** | LLM-powered agents with tools, memory, planning, retries and autosave |
-| **LLM providers** | OpenAI and compatible APIs (DeepSeek, vLLM, ...), Anthropic Claude, and OpenRouter |
+| **LLM providers** | 26 providers behind one client, including OpenAI, Anthropic, Gemini, OpenRouter and local servers |
 | **Tools** | Turn any Rust function into a tool with `#[tool]`, or connect MCP servers |
 | **Sequential workflows** | Agents run in a chain, each building on the previous agent's output |
 | **Concurrent workflows** | Several agents work on the same task in parallel |
@@ -685,7 +607,7 @@ swarms-rs/
 | Layer/Component         | Description                                                                                      |
 |------------------------|--------------------------------------------------------------------------------------------------|
 | **Agent Layer**        | Core agent implementation with memory management and tool integration                            |
-| **LLM Provider Layer** | Abstraction for different LLM providers (OpenAI, Anthropic, OpenRouter, DeepSeek, etc.)           |
+| **LLM Provider Layer** | `ModelRouter`, one client for every LLM provider, behind the `Model` trait                         |
 | **Tool System**        | Extensible tool framework for adding capabilities to agents                                       |
 | **MCP Integration**    | Support for Model Context Protocol tools via STDIO and SSE interfaces                            |
 | **Swarm Orchestration**| Coordination of multiple agents for complex workflows                                            |
@@ -696,7 +618,7 @@ swarms-rs/
 - [Conversations and Memory](docs/conversation.md): `AgentConversation`, agent memory, import and export
 - [Persistence](docs/persistence.md): saving, loading, compressing and logging files, and where the framework writes them
 - [Batch Execution and the Swarm Router](docs/batch_and_router.md): `AgentBatchExecutor`, `SwarmRouter` and their configs
-- [Anthropic Claude](docs/ANTHROPIC_README.md): using Claude models
+- [ModelRouter](docs/model_router.md): every provider, its environment variables, settings, images and errors
 
 ---------
 

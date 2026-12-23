@@ -11,7 +11,7 @@
 use std::env;
 
 use anyhow::Result;
-use swarms_rs::llm::provider::openrouter::{DEFAULT_MODEL, OpenRouter};
+use swarms_rs::llm::ModelRouter;
 use swarms_rs::structs::agent::Agent;
 
 #[tokio::main]
@@ -19,10 +19,8 @@ async fn main() -> Result<()> {
     dotenv::dotenv().ok();
     swarms_rs::logging::init_logger();
 
-    let model = env::var("OPENROUTER_MODEL").unwrap_or_else(|_| DEFAULT_MODEL.to_string());
-    let client = OpenRouter::from_env_with_model(&model)
-        // Optional: credit your app on openrouter.ai rankings
-        .with_app_name("swarms-rs example");
+    let model = env::var("OPENROUTER_MODEL").unwrap_or_else(|_| "openrouter/auto".to_string());
+    let client = ModelRouter::new(format!("openrouter/{model}"))?;
 
     let agent = client
         .agent_builder()

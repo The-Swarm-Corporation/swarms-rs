@@ -3,8 +3,10 @@ use request::{CompletionRequest, CompletionResponse};
 use thiserror::Error;
 
 pub mod completion;
-pub mod provider;
+pub mod model_router;
 pub mod request;
+
+pub use model_router::{ModelRouter, ModelRouterBuilder, ModelRouterError, Route};
 
 pub trait Model {
     type RawCompletionResponse;
@@ -37,6 +39,14 @@ pub enum CompletionError {
     /// Error returned by the completion model provider
     #[error("ProviderError: {0}")]
     Provider(String),
+
+    /// The provider answered with an HTTP error status.
+    #[error("ApiError: {provider} returned HTTP {status}: {message}")]
+    Api {
+        provider: String,
+        status: u16,
+        message: String,
+    },
 
     /// Other error
     #[error("OtherError: {0}")]

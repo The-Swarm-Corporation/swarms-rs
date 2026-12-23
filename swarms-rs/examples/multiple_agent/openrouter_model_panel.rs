@@ -11,7 +11,7 @@
 use std::env;
 
 use anyhow::Result;
-use swarms_rs::llm::provider::openrouter::OpenRouter;
+use swarms_rs::llm::ModelRouter;
 use swarms_rs::structs::agent::Agent;
 use swarms_rs::structs::concurrent_workflow::ConcurrentWorkflow;
 
@@ -36,26 +36,19 @@ async fn main() -> Result<()> {
         Err(_) => DEFAULT_PANEL.iter().map(|m| m.to_string()).collect(),
     };
 
-    // One client (one connection pool); each agent just picks a different model.
-    let client = OpenRouter::from_env().with_app_name("swarms-rs model panel");
-    let agents: Vec<Box<dyn Agent>> = models
-        .iter()
-        .map(|model| {
-            Box::new(
-                client
-                    .clone()
-                    .set_model(model)
-                    .agent_builder()
-                    .agent_name(model)
-                    .system_prompt(
-                        "You are one expert on a panel. Answer in at most three sentences, \
-                         and commit to a clear position.",
-                    )
-                    .max_loops(1)
-                    .build(),
-            ) as Box<dyn Agent>
-        })
-        .collect();
+    let mut agents: Vec<Box<dyn Agent>> = Vec::new();
+    for model in &models {
+        let agent = ModelRouter::new(format!("openrouter/{model}"))?
+            .agent_builder()
+            .agent_name(model)
+            .system_prompt(
+                "You are one expert on a panel. Answer in at most three sentences, \
+                 and commit to a clear position.",
+            )
+            .max_loops(1)
+            .build();
+        agents.push(Box::new(agent));
+    }
 
     let workflow = ConcurrentWorkflow::builder()
         .name("ModelPanel")

@@ -1,10 +1,10 @@
 use anyhow::Result;
-use swarms_rs::{llm::provider::openai::OpenAI, structs::agent::Agent};
+use swarms_rs::{llm::ModelRouter, structs::agent::Agent};
 
 #[tokio::test]
 async fn test_basic_agent_functionality() -> Result<()> {
     // Skip test if environment variables are not set
-    if std::env::var("DEEPSEEK_BASE_URL").is_err() || std::env::var("DEEPSEEK_API_KEY").is_err() {
+    if std::env::var("DEEPSEEK_API_KEY").is_err() {
         println!("Skipping test_basic_agent_functionality: Required environment variables not set");
         return Ok(());
     }
@@ -12,10 +12,7 @@ async fn test_basic_agent_functionality() -> Result<()> {
     // Load environment variables from .env file
     dotenv::dotenv().ok();
 
-    // Set up the OpenAI client with DeepSeek configuration
-    let base_url = std::env::var("DEEPSEEK_BASE_URL").unwrap();
-    let api_key = std::env::var("DEEPSEEK_API_KEY").unwrap();
-    let client = OpenAI::from_url(base_url, api_key).set_model("deepseek-chat");
+    let client = ModelRouter::new("deepseek/deepseek-chat")?;
 
     // Create the agent
     let agent = client
@@ -49,8 +46,10 @@ async fn test_basic_agent_functionality() -> Result<()> {
 // Helper function to create a mock agent for testing
 #[cfg(test)]
 fn create_mock_agent() -> impl Agent {
-    let client = OpenAI::from_url("https://mock-url.com".to_string(), "mock-key".to_string())
-        .set_model("mock-model");
+    let client = ModelRouter::builder("openai/mock-model")
+        .api_key("mock-key")
+        .build()
+        .unwrap();
 
     client
         .agent_builder()

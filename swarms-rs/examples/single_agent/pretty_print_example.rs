@@ -1,9 +1,6 @@
-use std::env;
-
 use anyhow::Result;
 use swarms_rs::{
     agent::SwarmsAgentBuilder,
-    llm::provider::openai::OpenAI,
     structs::{agent::Agent, tool::Tool},
 };
 
@@ -57,12 +54,8 @@ async fn main() -> Result<()> {
     dotenv::dotenv().ok();
     env_logger::init();
 
-    // Initialize OpenAI client
-    let api_key = env::var("OPENAI_API_KEY").expect("OPENAI_API_KEY must be set");
-    let client = OpenAI::from_url("https://api.openai.com/v1", &api_key).set_model("gpt-4o-mini");
-
     // Create agent with pretty printing enabled
-    let agent = SwarmsAgentBuilder::new_with_model(client)
+    let agent = SwarmsAgentBuilder::new("openai/gpt-4o-mini")?
         .agent_name("PrettyPrintAgent")
         .system_prompt(
             "You are a helpful assistant. When asked to calculate something, use the calculator tool. \

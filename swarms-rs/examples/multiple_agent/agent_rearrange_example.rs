@@ -1,5 +1,4 @@
-use std::env;
-use swarms_rs::llm::provider::openai::OpenAI;
+use swarms_rs::llm::ModelRouter;
 use swarms_rs::logging::init_logger;
 use swarms_rs::prompts::multi_agent_collab_prompt_new::MULTI_AGENT_COLLAB_PROMPT_NEW;
 use swarms_rs::structs::agent::AgentConfig;
@@ -15,12 +14,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     // Example 1: Using AgentRearrange directly
     println!("=== Example 1: Direct AgentRearrange Usage ===");
 
-    // Create OpenAI provider with API key from environment
-    let api_key = env::var("OPENAI_API_KEY").unwrap_or_else(|_| {
-        println!("⚠️  OPENAI_API_KEY not set, using demo key (will show API errors)");
-        "demo-key".to_string()
-    });
-    let openai = OpenAI::new(api_key);
+    let openai = ModelRouter::new("openai/gpt-4o-mini")?;
 
     // Note: In a real implementation, you would configure agents with specific system prompts
     // For this example, we use the default configuration

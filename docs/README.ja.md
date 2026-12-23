@@ -122,10 +122,8 @@ graph TD
 エージェントは、ツールとメモリを備えたLLMによって駆動されるエンティティで、問題を自動化するために自律的に実行できます。以下は例です：
 
 ```rust
-use std::env;
-
 use anyhow::Result;
-use swarms_rs::{llm::provider::openai::OpenAI, structs::agent::Agent};
+use swarms_rs::{ModelRouter, structs::agent::Agent};
 use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt};
 
 #[tokio::main]
@@ -140,9 +138,7 @@ async fn main() -> Result<()> {
         )
         .init();
 
-    let base_url = env::var("DEEPSEEK_BASE_URL").unwrap();
-    let api_key = env::var("DEEPSEEK_API_KEY").unwrap();
-    let client = OpenAI::from_url(base_url, api_key).set_model("deepseek-chat");
+    let client = ModelRouter::new("deepseek/deepseek-chat")?;
     let agent = client
         .agent_builder()
         .system_prompt(
@@ -208,10 +204,8 @@ async fn main() -> Result<()> {
 ### 完全なMCPエージェントの例
 
 ```rust
-use std::env;
-
 use anyhow::Result;
-use swarms_rs::{llm::provider::openai::OpenAI, structs::agent::Agent};
+use swarms_rs::{ModelRouter, structs::agent::Agent};
 use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt};
 
 #[tokio::main]
@@ -226,9 +220,7 @@ async fn main() -> Result<()> {
         )
         .init();
 
-    let base_url = env::var("DEEPSEEK_BASE_URL").unwrap();
-    let api_key = env::var("DEEPSEEK_API_KEY").unwrap();
-    let client = OpenAI::from_url(base_url, api_key).set_model("deepseek-chat");
+    let client = ModelRouter::new("deepseek/deepseek-chat")?;
     let agent = client
         .agent_builder()
         .system_prompt("あなたは役立つアシスタントです。")
@@ -271,10 +263,8 @@ async fn main() -> Result<()> {
 これは`ConcurrentWorkflow`を使用して複数のエージェントを同時に実行する例です：
 
 ```rust
-use std::env;
-
 use anyhow::Result;
-use swarms_rs::llm::provider::openai::OpenAI;
+use swarms_rs::ModelRouter;
 use swarms_rs::structs::concurrent_workflow::ConcurrentWorkflow;
 
 #[tokio::main]
@@ -288,9 +278,7 @@ async fn main() -> Result<()> {
         .finish();
     tracing::subscriber::set_global_default(subscriber)?;
 
-    let base_url = env::var("DEEPSEEK_BASE_URL").unwrap();
-    let api_key = env::var("DEEPSEEK_API_KEY").unwrap();
-    let client = OpenAI::from_url(base_url, api_key).set_model("deepseek-chat");
+    let client = ModelRouter::new("deepseek/deepseek-chat")?;
 
     // 独立した役割を持つ専門的な取引エージェントを作成
     let market_analysis_agent = client
@@ -384,7 +372,7 @@ async fn main() -> Result<()> {
 cargo run --example graph_workflow
 ```
 
-`DEEPSEEK_API_KEY`と`DEEPSEEK_BASE_URL`環境変数はデフォルトで読み込まれます。
+`DEEPSEEK_API_KEY`環境変数はデフォルトで読み込まれます。
 
 ## アーキテクチャ
 
