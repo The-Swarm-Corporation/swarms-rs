@@ -69,6 +69,18 @@ This directory contains the CI/CD workflows for swarms-rs. Each workflow serves 
 - **GitHub Actions version updates**
 - **Automated PR creation**
 
+#### `label-ai-generated.yml` - AI Authorship Labels
+**Triggers:** PRs and issues opened, reopened or edited, and new pushes to PRs
+- **Adds the `ai-generated` label** to PRs and issues opened by, or written with, an AI coding agent
+- **Detects agents** by author login, branch prefix (`claude/`, `codex/`, ...), co-author trailers and "Generated with" lines in the title, body and commits
+- **Creates the label** on first use
+
+#### `block-bounty.yml` - Bounty Blocking
+**Triggers:** Issues opened, reopened or edited, every 15 minutes, manual dispatch
+- **Closes issues and PRs** that mention a bounty in the title or body, with a comment saying why
+- **Covers PRs on the schedule**, since it checks every open issue and PR every 15 minutes
+- **Skips maintainers, collaborators and Dependabot**
+
 ## Workflow Configuration
 
 ### Required Secrets
