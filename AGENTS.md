@@ -8,16 +8,16 @@ Guidance for AI coding agents (Codex, Cursor, Copilot, Jules, Claude Code and ot
 cargo add swarms-rs
 cargo add tokio --features full
 cargo add anyhow
-export OPENROUTER_API_KEY="..."   # or OPENAI_API_KEY, ANTHROPIC_API_KEY, DEEPSEEK_API_KEY
+export ANTHROPIC_API_KEY="..."   # or the key of any provider in docs/model_router.md
 ```
 
 ```rust
-use swarms_rs::llm::provider::openrouter::OpenRouter;
+use swarms_rs::ModelRouter;
 use swarms_rs::structs::agent::Agent;
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
-    let agent = OpenRouter::from_env_with_model("anthropic/claude-opus-5.5")
+    let agent = ModelRouter::new("anthropic/claude-opus-5-5")?
         .agent_builder()
         .agent_name("Researcher")
         .system_prompt("You are a concise research assistant.")
@@ -32,7 +32,7 @@ async fn main() -> anyhow::Result<()> {
 
 - **[`CLAUDE.md`](./CLAUDE.md)**: the full contribution rules. Read it before opening a PR.
 - **[`README.md`](./README.md)**: providers, tools, MCP and every multi-agent structure, with examples.
-- **[`docs/`](./docs)**: deeper guides for conversations, persistence, batching and routing.
+- **[`docs/`](./docs)**: deeper guides for LLM providers, conversations, persistence, batching and routing.
 - **[`swarms-rs/examples/`](./swarms-rs/examples)** and **[`examples/`](./examples)**: runnable examples. One is probably close to what you need.
 - **Workspace**: `swarms-rs` (the library), `swarms-macro` (the `#[tool]` macro) and `examples/*`.
 

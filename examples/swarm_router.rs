@@ -1,27 +1,9 @@
-use std::env;
-
-use anyhow::{Context, Result};
+use anyhow::Result;
 use swarms_rs::{
-    llm::provider::openai::OpenAI,
+    llm::ModelRouter,
     structs::swarms_router::{SwarmRouter, SwarmRouterConfig, SwarmType},
 };
 use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt};
-
-// Configuration struct for better organization
-struct Config {
-    api_key: String,
-    model: String,
-}
-
-impl Config {
-    fn from_env() -> Result<Self> {
-        Ok(Config {
-            api_key: env::var("OPENAI_API_KEY")
-                .context("OPENAI_API_KEY environment variable not set")?,
-            model: "gpt-4".to_string(), // Using a standard model name
-        })
-    }
-}
 
 #[tokio::main]
 async fn main() -> Result<()> {
@@ -36,12 +18,7 @@ async fn main() -> Result<()> {
         )
         .init();
 
-    // Load configuration
-    let config = Config::from_env()?;
-    
-    // Initialize OpenAI client
-    let client = OpenAI::from_url("https://api.openai.com/v1", &config.api_key)
-        .set_model(&config.model);
+    let client = ModelRouter::new("openai/gpt-4")?;
 
     // Example 1: Sequential Workflow for Research Analysis
     println!("\n=== Running Sequential Workflow Example ===\n");

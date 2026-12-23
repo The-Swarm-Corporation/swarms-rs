@@ -1,7 +1,5 @@
-use std::env;
-
 use anyhow::Result;
-use swarms_rs::llm::provider::openai::OpenAI;
+use swarms_rs::llm::ModelRouter;
 use swarms_rs::structs::concurrent_workflow::ConcurrentWorkflow;
 
 #[tokio::main]
@@ -15,9 +13,7 @@ async fn main() -> Result<()> {
         .finish();
     tracing::subscriber::set_global_default(subscriber)?;
 
-    let base_url = env::var("DEEPSEEK_BASE_URL").unwrap();
-    let api_key = env::var("DEEPSEEK_API_KEY").unwrap();
-    let client = OpenAI::from_url(base_url, api_key).set_model("deepseek-chat");
+    let client = ModelRouter::new("deepseek/deepseek-chat")?;
 
     // Create specialized trading agents with independent roles
     let market_analysis_agent = client

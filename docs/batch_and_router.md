@@ -10,28 +10,24 @@ Two entry points run agents at scale without wiring a workflow by hand:
 Every task is sent to every agent. Tasks run concurrently; within one task, the agents run one after another, and each agent gets the original task (agents don't see each other's answers). Use a [`SequentialWorkflow`](../README.md#multi-agent-architectures) if you want agents to build on each other.
 
 ```rust
-use swarms_rs::llm::provider::openrouter::OpenRouter;
+use swarms_rs::ModelRouter;
 use swarms_rs::structs::agent::Agent;
 use swarms_rs::structs::execute_agent_batch::{AgentBatchExecutor, BatchConfigBuilder};
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
-    let client = OpenRouter::from_env();
-    let make_agent = |name: &str, model: &str, prompt: &str| -> Box<dyn Agent> {
-        Box::new(
-            client
-                .clone()
-                .set_model(model)
-                .agent_builder()
-                .agent_name(name)
-                .system_prompt(prompt)
-                .build(),
-        )
+    let make_agent = |name: &str, model: &str, prompt: &str| -> anyhow::Result<Box<dyn Agent>> {
+        let agent = ModelRouter::new(model)?
+            .agent_builder()
+            .agent_name(name)
+            .system_prompt(prompt)
+            .build();
+        Ok(Box::new(agent))
     };
 
     let executor = AgentBatchExecutor::builder()
-        .add_agent(make_agent("Summarizer", "anthropic/claude-opus-5.5", "Summarize in one sentence."))
-        .add_agent(make_agent("Critic", "openai/gpt-5.5", "Give one weakness of the idea."))
+        .add_agent(make_agent("Summarizer", "anthropic/claude-opus-5-5", "Summarize in one sentence.")?)
+        .add_agent(make_agent("Critic", "openai/gpt-5.5", "Give one weakness of the idea.")?)
         .config(BatchConfigBuilder::default().max_concurrent_tasks(4).build())
         .build();
 
@@ -137,13 +133,12 @@ async fn main() -> anyhow::Result<()> {
 `SwarmType` implements `Deserialize`, so it can come from a config file: `"ConcurrentWorkflow"` in JSON parses to `SwarmType::ConcurrentWorkflow`.
 
 ```rust
-use swarms_rs::llm::provider::openai::OpenAI;
+use swarms_rs::ModelRouter;
 use swarms_rs::structs::swarms_router::{SwarmRouter, SwarmRouterConfig, SwarmType};
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
-    // Reads OPENAI_API_KEY (and OPENAI_API_BASE for OpenAI-compatible servers).
-    let client = OpenAI::from_env().set_model("gpt-4o-mini");
+    let client = ModelRouter::new("openai/gpt-4o-mini")?;
     let researcher = client
         .agent_builder()
         .agent_name("Researcher")
@@ -208,5 +203,5 @@ For a one-off run, `swarm_router(task, config)` creates the router and runs a si
 
 ### Limitations
 
-- All agents in one router use the same model type. `SwarmRouterConfig::default()` is for OpenAI agents; for any other model (Anthropic, OpenRouter, `AnyModel`, your own `Model`), start from `SwarmRouterConfig::with_agents(agents)`. To mix providers in one router, use `AnyModel` for every agent.
+- All agents in one router use the same model type. `ModelRouter` agents can mix providers freely. For your own `Model` type, start from `SwarmRouterConfig::with_agents(agents)` instead of `SwarmRouterConfig::default()`.
 - The sequential type writes a metadata file per run to `./temp/sequential_workflow/metadata`, relative to the current directory. See [Persistence](persistence.md#where-the-framework-saves-files).

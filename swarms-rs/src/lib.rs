@@ -12,4 +12,5 @@ pub use swarms_macro;
 pub use log;
 
 // Re-export commonly used traits and types
+pub use llm::ModelRouter;
 pub use structs::agent::Agent;

@@ -116,10 +116,8 @@ graph TD
 智能体是由 LLM 驱动的实体，配备工具和内存，可以自主运行以自动化任务。以下是一个示例：
 
 ```rust
-use std::env;
-
 use anyhow::Result;
-use swarms_rs::{llm::provider::openai::OpenAI, structs::agent::Agent};
+use swarms_rs::{ModelRouter, structs::agent::Agent};
 use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt};
 
 #[tokio::main]
@@ -134,9 +132,7 @@ async fn main() -> Result<()> {
         )
         .init();
 
-    let base_url = env::var("DEEPSEEK_BASE_URL").unwrap();
-    let api_key = env::var("DEEPSEEK_API_KEY").unwrap();
-        let client = OpenAI::from_url(base_url, api_key).set_model("deepseek-chat");
+    let client = ModelRouter::new("deepseek/deepseek-chat")?;
     let agent = client
         .agent_builder()
         .system_prompt(
@@ -202,10 +198,8 @@ async fn main() -> Result<()> {
 ### 完整 MCP 智能体示例
 
 ```rust
-use std::env;
-
 use anyhow::Result;
-use swarms_rs::{llm::provider::openai::OpenAI, structs::agent::Agent};
+use swarms_rs::{ModelRouter, structs::agent::Agent};
 use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt};
 
 #[tokio::main]
@@ -220,9 +214,7 @@ async fn main() -> Result<()> {
         )
         .init();
 
-    let base_url = env::var("DEEPSEEK_BASE_URL").unwrap();
-    let api_key = env::var("DEEPSEEK_API_KEY").unwrap();
-    let client = OpenAI::from_url(base_url, api_key).set_model("deepseek-chat");
+    let client = ModelRouter::new("deepseek/deepseek-chat")?;
     let agent = client
         .agent_builder()
         .system_prompt("你是一个乐于助人的助手。")
@@ -265,10 +257,8 @@ async fn main() -> Result<()> {
 这是一个使用 `ConcurrentWorkflow` 同时执行多个智能体的示例：
 
 ```rust
-use std::env;
-
 use anyhow::Result;
-use swarms_rs::llm::provider::openai::OpenAI;
+use swarms_rs::ModelRouter;
 use swarms_rs::structs::concurrent_workflow::ConcurrentWorkflow;
 
 #[tokio::main]
@@ -282,9 +272,7 @@ async fn main() -> Result<()> {
         .finish();
     tracing::subscriber::set_global_default(subscriber)?;
 
-    let base_url = env::var("DEEPSEEK_BASE_URL").unwrap();
-    let api_key = env::var("DEEPSEEK_API_KEY").unwrap();
-    let client = OpenAI::from_url(base_url, api_key).set_model("deepseek-chat");
+    let client = ModelRouter::new("deepseek/deepseek-chat")?;
 
     // 创建具有独立角色的专业交易智能体
     let market_analysis_agent = client
@@ -375,7 +363,7 @@ async fn main() -> Result<()> {
 cargo run --example graph_workflow
 ```
 
-默认情况下会读取 `DEEPSEEK_API_KEY` 和 `DEEPSEEK_BASE_URL` 环境变量。
+默认情况下会读取 `DEEPSEEK_API_KEY` 环境变量。
 
 ## 架构
 

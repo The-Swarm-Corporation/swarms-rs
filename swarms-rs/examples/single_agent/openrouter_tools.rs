@@ -12,7 +12,7 @@ use std::env;
 
 use anyhow::Result;
 use swarms_macro::tool;
-use swarms_rs::llm::provider::openrouter::OpenRouter;
+use swarms_rs::llm::ModelRouter;
 use swarms_rs::structs::agent::Agent;
 use thiserror::Error;
 
@@ -24,7 +24,7 @@ async fn main() -> Result<()> {
     let model =
         env::var("OPENROUTER_MODEL").unwrap_or_else(|_| "anthropic/claude-opus-5.5".to_string());
 
-    let agent = OpenRouter::from_env_with_model(&model)
+    let agent = ModelRouter::new(format!("openrouter/{model}"))?
         .agent_builder()
         .agent_name("ToolAgent")
         .system_prompt(

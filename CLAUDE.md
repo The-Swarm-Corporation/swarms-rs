@@ -5,7 +5,7 @@ These rules apply to every contributor, person or AI agent. They follow the rule
 ## Project layout
 
 - `swarms-rs/src/agent/`: `SwarmsAgent`, its builder, tools, sub-agents and handoffs.
-- `swarms-rs/src/llm/`: the `Model` trait and the providers (OpenAI, Anthropic, DeepSeek, OpenRouter, `AnyModel`).
+- `swarms-rs/src/llm/`: the `Model` trait and `ModelRouter`, the one client for every LLM provider.
 - `swarms-rs/src/structs/`: conversations, persistence and the multi-agent structures (sequential, concurrent, graph, rearrange, router).
 - `swarms-rs/src/prompts/`: built-in prompts.
 - `swarms-rs/tests/`: integration tests. `swarms-rs/benches/`: benchmarks.
@@ -29,8 +29,8 @@ Every commit message, PR title and issue title you write for this repository mus
 
 ```
 [FIX][AgentConversation::push][Stop dropping the save task handle]
-[FEAT][OpenRouter][Add the reasoning effort setting]
-[DOCS][README][Add the AnyModel section]
+[FEAT][ModelRouter][Add the reasoning effort setting]
+[DOCS][README][Add the ModelRouter section]
 ```
 
 Full specification: the [WARP Git Message Skill](https://swarms.world/prompt/32d1e7b4-34da-4035-bc05-d18f8e71a2f1) on the Swarms marketplace. Load it before writing a commit message, PR or issue for this repo.

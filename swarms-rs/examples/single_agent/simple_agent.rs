@@ -1,7 +1,5 @@
-use std::env;
-
 use anyhow::{Context, Result};
-use swarms_rs::{llm::provider::openai::OpenAI, structs::agent::Agent};
+use swarms_rs::{llm::ModelRouter, structs::agent::Agent};
 use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt};
 
 #[tokio::main]
@@ -16,12 +14,7 @@ async fn main() -> Result<()> {
         )
         .init();
 
-    // Check for required environment variables
-    let api_key = env::var("OPENAI_API_KEY")
-        .context("OPENAI_API_KEY environment variable not set. Please set it in your .env file or environment.")?;
-
-    // Create OpenAI client with error handling
-    let client = OpenAI::new(api_key).set_model("gpt-4o-mini");
+    let client = ModelRouter::new("openai/gpt-4o-mini")?;
 
     // Build agent with error handling
     let agent = client

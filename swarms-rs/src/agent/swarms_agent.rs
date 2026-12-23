@@ -6,7 +6,7 @@
 //!
 //! ## Key Features
 //!
-//! - **LLM Integration**: Works with any LLM provider that implements the `llm::Model` trait
+//! - **LLM Integration**: Runs on `ModelRouter` by default, or on any type that implements `llm::Model`
 //! - **Tool System**: Supports both native Rust tools and MCP (Model Context Protocol) servers
 //! - **Memory Management**: Short-term memory for conversation history and context
 //! - **Task Planning**: Optional planning phase with configurable prompts
@@ -18,15 +18,11 @@
 //!
 //! ```rust,no_run
 //! use swarms_rs::agent::SwarmsAgentBuilder;
-//! use swarms_rs::llm::provider::openai::OpenAI;
 //! use swarms_rs::structs::agent::Agent;
 //!
 //! # async fn example() -> Result<(), Box<dyn std::error::Error>> {
-//! // Create an LLM provider
-//! let model = OpenAI::from_env();
-//!
-//! // Build an agent
-//! let agent = SwarmsAgentBuilder::new_with_model(model)
+//! // Build an agent on any supported model
+//! let agent = SwarmsAgentBuilder::new("openai/gpt-5.5")?
 //!     .agent_name("TaskAgent")
 //!     .system_prompt("You are a helpful AI assistant.")
 //!     .max_loops(3)
@@ -45,14 +41,11 @@
 //!
 //! ```rust,no_run
 //! use swarms_rs::agent::SwarmsAgentBuilder;
-//! use swarms_rs::llm::provider::openai::OpenAI;
 //! use swarms_rs::structs::agent::Agent;
 //! use swarms_rs::structs::tool::Tool;
 //!
 //! # async fn advanced_example() -> Result<(), Box<dyn std::error::Error>> {
-//! let model = OpenAI::from_env();
-//!
-//! let agent = SwarmsAgentBuilder::new_with_model(model)
+//! let agent = SwarmsAgentBuilder::new("openai/gpt-5.5")?
 //!     .agent_name("AdvancedAgent")
 //!     .system_prompt("You are an advanced AI agent with specialized tools.")
 //!     .max_loops(5)
@@ -116,7 +109,7 @@ use tokio::{process::Command, sync::Mutex};
 use crate::{
     self as swarms_rs,
     llm::{
-        self,
+        self, ModelRouter, ModelRouterError,
         request::{CompletionRequest, ToolDefinition},
     },
     log_agent, log_error_ctx, log_llm, log_memory, log_perf, log_task,
@@ -144,16 +137,16 @@ pub use crate::structs::tool::ToolCallOutput;
 ///
 /// # Type Parameters
 ///
-/// - `M`: The LLM model type that implements `llm::Model`
+/// - `M`: The LLM model type that implements `llm::Model`, [`ModelRouter`] by default
 ///
 /// # Examples
 ///
 /// ```rust,no_run
 /// use swarms_rs::agent::SwarmsAgentBuilder;
-/// use swarms_rs::llm::provider::openai::OpenAI;
+/// use swarms_rs::llm::ModelRouter;
 ///
 /// # async fn example() -> Result<(), Box<dyn std::error::Error>> {
-/// let model = OpenAI::from_env();
+/// let model = ModelRouter::new("openai/gpt-5.5")?;
 ///
 /// let agent = SwarmsAgentBuilder::new_with_model(model)
 ///     .agent_name("DataAnalyst")
@@ -166,7 +159,7 @@ pub use crate::structs::tool::ToolCallOutput;
 /// # Ok(())
 /// # }
 /// ```
-pub struct SwarmsAgentBuilder<M>
+pub struct SwarmsAgentBuilder<M = ModelRouter>
 where
     M: llm::Model + Send + Sync,
     M::RawCompletionResponse: Send + Sync,
@@ -183,6 +176,13 @@ where
     tools_impl: DashMap<String, Arc<dyn ToolDyn>>,
     /// Handoff targets, keyed by the name of the tool that transfers to them
     handoffs: HashMap<String, Arc<dyn Agent>>,
+}
+
+impl SwarmsAgentBuilder {
+    /// Start an agent on any supported model, named like `openai/gpt-5.5`.
+    pub fn new(model_name: impl Into<String>) -> Result<Self, ModelRouterError> {
+        Ok(Self::new_with_model(ModelRouter::new(model_name)?))
+    }
 }
 
 impl<M> SwarmsAgentBuilder<M>
@@ -203,10 +203,10 @@ where
     ///
     /// ```rust,no_run
     /// use swarms_rs::agent::SwarmsAgentBuilder;
-    /// use swarms_rs::llm::provider::openai::OpenAI;
+    /// use swarms_rs::llm::ModelRouter;
     ///
     /// # async fn example() -> Result<(), Box<dyn std::error::Error>> {
-    /// let model = OpenAI::from_env();
+    /// let model = ModelRouter::new("openai/gpt-5.5")?;
     /// let builder = SwarmsAgentBuilder::new_with_model(model);
     /// # Ok(())
     /// # }
@@ -236,10 +236,10 @@ where
     /// ```rust,no_run
     /// use swarms_rs::agent::SwarmsAgentBuilder;
     /// use swarms_rs::structs::agent::AgentConfig;
-    /// use swarms_rs::llm::provider::openai::OpenAI;
+    /// use swarms_rs::llm::ModelRouter;
     ///
     /// # async fn example() -> Result<(), Box<dyn std::error::Error>> {
-    /// let model = OpenAI::from_env();
+    /// let model = ModelRouter::new("openai/gpt-5.5")?;
     /// let custom_config = AgentConfig::builder()
     ///     .agent_name("CustomAgent")
     ///     .max_loops(5)
@@ -270,10 +270,10 @@ where
     ///
     /// ```rust,no_run
     /// use swarms_rs::agent::SwarmsAgentBuilder;
-    /// use swarms_rs::llm::provider::openai::OpenAI;
+    /// use swarms_rs::llm::ModelRouter;
     ///
     /// # async fn example() -> Result<(), Box<dyn std::error::Error>> {
-    /// let model = OpenAI::from_env();
+    /// let model = ModelRouter::new("openai/gpt-5.5")?;
     ///
     /// let agent = SwarmsAgentBuilder::new_with_model(model)
     ///     .system_prompt("You are a helpful assistant specialized in data analysis. Always provide detailed explanations.")
@@ -304,7 +304,7 @@ where
     ///
     /// ```rust,no_run
     /// use swarms_rs::agent::SwarmsAgentBuilder;
-    /// use swarms_rs::llm::provider::openai::OpenAI;
+    /// use swarms_rs::llm::ModelRouter;
     /// use swarms_rs::structs::agent::Agent;
     /// use swarms_rs::structs::tool::Tool;
     /// use swarms_rs::llm::request::ToolDefinition;
@@ -352,7 +352,7 @@ where
     /// }
     ///
     /// # async fn example() -> Result<(), Box<dyn std::error::Error>> {
-    /// let model = OpenAI::from_env();
+    /// let model = ModelRouter::new("openai/gpt-5.5")?;
     ///
     /// let agent = SwarmsAgentBuilder::new_with_model(model)
     ///     .add_tool(CalculatorTool)
@@ -404,9 +404,9 @@ where
     /// # Examples
     ///
     /// ```rust,no_run
-    /// use swarms_rs::llm::provider::openrouter::OpenRouter;
+    /// use swarms_rs::llm::ModelRouter;
     ///
-    /// let client = OpenRouter::from_env_with_model("anthropic/claude-opus-5.5");
+    /// let client = ModelRouter::new("openrouter/anthropic/claude-opus-5.5")?;
     /// let researcher = client
     ///     .agent_builder()
     ///     .agent_name("Researcher")
@@ -417,6 +417,7 @@ where
     ///     .agent_name("Coordinator")
     ///     .add_sub_agent(researcher)
     ///     .build();
+    /// # Ok::<(), swarms_rs::llm::ModelRouterError>(())
     /// ```
     pub fn add_sub_agent<A: Agent + 'static>(self, agent: A) -> Self {
         self.add_sub_agent_boxed(Box::new(agent))
@@ -486,10 +487,10 @@ where
     ///
     /// ```rust,no_run
     /// use swarms_rs::agent::SwarmsAgentBuilder;
-    /// use swarms_rs::llm::provider::openai::OpenAI;
+    /// use swarms_rs::llm::ModelRouter;
     ///
     /// # async fn example() -> Result<(), Box<dyn std::error::Error>> {
-    /// let model = OpenAI::from_env();
+    /// let model = ModelRouter::new("openai/gpt-5.5")?;
     ///
     /// let agent = SwarmsAgentBuilder::new_with_model(model)
     ///     .add_sse_mcp_server("weather_service", "https://weather-api.example.com/mcp")
@@ -556,10 +557,10 @@ where
     ///
     /// ```rust,no_run
     /// use swarms_rs::agent::SwarmsAgentBuilder;
-    /// use swarms_rs::llm::provider::openai::OpenAI;
+    /// use swarms_rs::llm::ModelRouter;
     ///
     /// # async fn example() -> Result<(), Box<dyn std::error::Error>> {
-    /// let model = OpenAI::from_env();
+    /// let model = ModelRouter::new("openai/gpt-5.5")?;
     ///
     /// let agent = SwarmsAgentBuilder::new_with_model(model)
     ///     .add_stdio_mcp_server("python", ["./my_mcp_tool.py", "--mcp"])
@@ -751,10 +752,10 @@ where
     ///
     /// ```rust,no_run
     /// use swarms_rs::agent::SwarmsAgentBuilder;
-    /// use swarms_rs::llm::provider::openai::OpenAI;
+    /// use swarms_rs::llm::ModelRouter;
     ///
     /// # async fn example() -> Result<(), Box<dyn std::error::Error>> {
-    /// let model = OpenAI::from_env();
+    /// let model = ModelRouter::new("openai/gpt-5.5")?;
     ///
     /// // For development with detailed logs
     /// let debug_agent = SwarmsAgentBuilder::new_with_model(model.clone())
@@ -787,10 +788,10 @@ where
     ///
     /// ```rust,no_run
     /// use swarms_rs::agent::SwarmsAgentBuilder;
-    /// use swarms_rs::llm::provider::openai::OpenAI;
+    /// use swarms_rs::llm::ModelRouter;
     ///
     /// # async fn example() -> Result<(), Box<dyn std::error::Error>> {
-    /// let model = OpenAI::from_env();
+    /// let model = ModelRouter::new("openai/gpt-5.5")?;
     ///
     /// // Agent with pretty printing enabled
     /// let pretty_agent = SwarmsAgentBuilder::new_with_model(model.clone())
@@ -851,11 +852,11 @@ where
 ///
 /// ```rust,no_run
 /// use swarms_rs::agent::SwarmsAgentBuilder;
-/// use swarms_rs::llm::provider::openai::OpenAI;
+/// use swarms_rs::llm::ModelRouter;
 /// use swarms_rs::structs::agent::Agent;
 ///
 /// # async fn example() -> Result<(), Box<dyn std::error::Error>> {
-/// let model = OpenAI::from_env();
+/// let model = ModelRouter::new("openai/gpt-5.5")?;
 ///
 /// let agent = SwarmsAgentBuilder::new_with_model(model)
 ///     .agent_name("DataAnalyst")
@@ -873,11 +874,11 @@ where
 ///
 /// ```rust,no_run
 /// use swarms_rs::agent::SwarmsAgentBuilder;
-/// use swarms_rs::llm::provider::openai::OpenAI;
+/// use swarms_rs::llm::ModelRouter;
 /// use swarms_rs::structs::agent::Agent;
 ///
 /// # async fn example() -> Result<(), Box<dyn std::error::Error>> {
-/// let model = OpenAI::from_env();
+/// let model = ModelRouter::new("openai/gpt-5.5")?;
 ///
 /// let mut agent = SwarmsAgentBuilder::new_with_model(model)
 ///     .agent_name("MultiTaskAgent")
@@ -898,7 +899,7 @@ where
 /// # }
 /// ```
 #[derive(Clone, Serialize)]
-pub struct SwarmsAgent<M>
+pub struct SwarmsAgent<M = ModelRouter>
 where
     M: llm::Model + Clone + Send + Sync,
     M::RawCompletionResponse: Clone + Send + Sync,
@@ -1002,10 +1003,10 @@ where
     ///
     /// ```rust,no_run
     /// use swarms_rs::agent::SwarmsAgent;
-    /// use swarms_rs::llm::provider::openai::OpenAI;
+    /// use swarms_rs::llm::ModelRouter;
     ///
     /// # async fn example() -> Result<(), Box<dyn std::error::Error>> {
-    /// let model = OpenAI::from_env();
+    /// let model = ModelRouter::new("openai/gpt-5.5")?;
     /// let agent = SwarmsAgent::new(model, "You are a helpful assistant".to_string());
     /// # Ok(())
     /// # }
@@ -1047,11 +1048,11 @@ where
     ///
     /// ```rust,no_run
     /// use swarms_rs::agent::SwarmsAgentBuilder;
-    /// use swarms_rs::llm::provider::openai::OpenAI;
+    /// use swarms_rs::llm::ModelRouter;
     /// use swarms_rs::agent::ChatResponse;
     ///
     /// # async fn example() -> Result<(), Box<dyn std::error::Error>> {
-    /// let model = OpenAI::from_env();
+    /// let model = ModelRouter::new("openai/gpt-5.5")?;
     /// let agent = SwarmsAgentBuilder::new_with_model(model)
     ///     .system_prompt("You are a helpful math tutor")
     ///     .build();
@@ -1099,9 +1100,6 @@ where
         };
 
         let response = self.model.completion(request).await?;
-        if response.choice.is_empty() {
-            return Err(AgentError::NoChoiceFound);
-        }
 
         // Models often write a sentence before calling a tool, so tool calls can follow
         // text in any position.
@@ -1113,7 +1111,11 @@ where
                 llm::completion::AssistantContent::ToolCall(tool_call) => {
                     all_tool_calls.push(tool_call.function)
                 },
+                llm::completion::AssistantContent::Reasoning(_) => {},
             }
+        }
+        if texts.is_empty() && all_tool_calls.is_empty() {
+            return Err(AgentError::NoChoiceFound);
         }
         if all_tool_calls.is_empty() {
             return Ok(ChatResponse::Text(texts.join("\n")));
@@ -1253,7 +1255,8 @@ where
             .into_iter()
             .filter_map(|choice| match choice {
                 llm::completion::AssistantContent::Text(text) => Some(text.text),
-                llm::completion::AssistantContent::ToolCall(_) => None,
+                llm::completion::AssistantContent::ToolCall(_)
+                | llm::completion::AssistantContent::Reasoning(_) => None,
             })
             .collect();
         if texts.is_empty() {
@@ -1304,8 +1307,8 @@ where
     /// parsing the text output:
     ///
     /// ```rust,no_run
-    /// # use swarms_rs::{agent::SwarmsAgent, llm::provider::openai::OpenAI};
-    /// # fn example(agent: &SwarmsAgent<OpenAI>) {
+    /// # use swarms_rs::{agent::SwarmsAgent, llm::ModelRouter};
+    /// # fn example(agent: &SwarmsAgent<ModelRouter>) {
     /// if let Some(conversation) = agent.conversation("What is 2 + 3?") {
     ///     for output in conversation.tool_outputs() {
     ///         if let Ok(sum) = output.result_as::<i64>() {
@@ -1935,10 +1938,10 @@ where
 ///
 /// ```rust,no_run
 /// use swarms_rs::agent::{ChatResponse, SwarmsAgentBuilder};
-/// use swarms_rs::llm::provider::openai::OpenAI;
+/// use swarms_rs::llm::ModelRouter;
 ///
 /// # async fn example() -> Result<(), Box<dyn std::error::Error>> {
-/// let model = OpenAI::from_env();
+/// let model = ModelRouter::new("openai/gpt-5.5")?;
 /// let agent = SwarmsAgentBuilder::new_with_model(model).build();
 ///
 /// let response = agent.chat("Hello!", vec![]).await?;

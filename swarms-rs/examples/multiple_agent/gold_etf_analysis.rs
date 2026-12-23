@@ -1,12 +1,11 @@
 use std::env;
 
 use anyhow::Result;
-use bytes::Bytes;
 use reqwest::Client;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use swarms_rs::agent::SwarmsAgentBuilder;
-use swarms_rs::llm::provider::anthropic::Anthropic;
+use swarms_rs::llm::ModelRouter;
 use swarms_rs::logging::init_logger;
 use swarms_rs::structs::concurrent_workflow::ConcurrentWorkflow;
 use tokio::sync::OnceCell;
@@ -31,7 +30,7 @@ impl PolygonClient {
         &self,
         url: &str,
         max_retries: u32,
-    ) -> Result<Bytes, PolygonApiError> {
+    ) -> Result<Vec<u8>, PolygonApiError> {
         let mut attempts = 0;
         loop {
             match self.make_request(url).await {
@@ -48,7 +47,7 @@ impl PolygonClient {
         }
     }
 
-    async fn make_request(&self, url: &str) -> Result<Bytes, PolygonApiError> {
+    async fn make_request(&self, url: &str) -> Result<Vec<u8>, PolygonApiError> {
         // Send request with authorization header
         let response = self
             .client
@@ -72,7 +71,7 @@ impl PolygonClient {
             .await
             .map_err(|e| PolygonApiError::HttpError(format!("Failed to read response: {}", e)))?;
 
-        Ok(body)
+        Ok(body.to_vec())
     }
 
     async fn get_quote(&self, symbol: &str) -> Result<PolygonQuoteResponse, PolygonApiError> {
@@ -271,8 +270,6 @@ async fn main() -> Result<()> {
     // Get API keys from environment
     let polygon_api_key =
         env::var("POLYGON_API_KEY").expect("POLYGON_API_KEY must be set in environment variables");
-    let _anthropic_api_key = env::var("ANTHROPIC_API_KEY")
-        .expect("ANTHROPIC_API_KEY must be set in environment variables");
 
     // Create Polygon API client
     let polygon_client = PolygonClient::new(polygon_api_key.clone());
@@ -299,8 +296,7 @@ async fn main() -> Result<()> {
         ),
     }
 
-    // Create Anthropic client for agents
-    let anthropic_client = Anthropic::from_env_with_model("claude-haiku-4-5");
+    let anthropic_client = ModelRouter::new("anthropic/claude-haiku-4-5")?;
 
     // Create specialized financial analysis agents (without tools)
     let technical_analysis_agent = SwarmsAgentBuilder::new_with_model(anthropic_client.clone())

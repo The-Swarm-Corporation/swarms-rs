@@ -28,12 +28,22 @@ pub enum UserContent {
     Document(Document),
 }
 
-/// Describes responses from a provider which is either text or a tool call.
+/// Describes responses from a provider: text, a tool call, or the model's reasoning.
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
 #[serde(untagged)]
 pub enum AssistantContent {
+    Reasoning(Reasoning),
     Text(Text),
     ToolCall(ToolCall),
+}
+
+/// The model's reasoning, kept so it can be sent back unchanged in the next request.
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
+pub struct Reasoning {
+    /// Readable reasoning text, empty when the provider returns none.
+    pub summary: String,
+    /// The provider's original reasoning data, replayed as is.
+    pub block: serde_json::Value,
 }
 
 /// Tool result content containing information about a tool call and it's resulting content.

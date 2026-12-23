@@ -2,9 +2,7 @@ use criterion::{BenchmarkId, Criterion, Throughput, black_box, criterion_group, 
 use std::time::{Duration, Instant};
 use tokio::runtime::Runtime;
 
-use swarms_rs::{
-    agent::SwarmsAgentBuilder, llm::provider::openai::OpenAI, structs::agent::AgentConfig,
-};
+use swarms_rs::{agent::SwarmsAgentBuilder, llm::ModelRouter, structs::agent::AgentConfig};
 
 fn run_async<F: std::future::Future<Output = T>, T>(future: F) -> T {
     let rt = Runtime::new().unwrap();
@@ -27,9 +25,12 @@ fn create_simple_config(name: &str) -> AgentConfig {
         .clone()
 }
 
-/// Create a mock OpenAI provider for testing
-fn create_mock_openai() -> OpenAI {
-    OpenAI::new("mock-api-key".to_string())
+/// Create a model with a fake key for benchmarking
+fn create_mock_model() -> ModelRouter {
+    ModelRouter::builder("openai/gpt-4o-mini")
+        .api_key("mock-api-key")
+        .build()
+        .unwrap()
 }
 
 /// Benchmark single agent initialization speed
@@ -38,7 +39,7 @@ fn bench_single_agent_initialization(c: &mut Criterion) {
 
     group.bench_function("single_agent_init", |b| {
         b.iter(|| {
-            let openai = create_mock_openai();
+            let openai = create_mock_model();
             let config = create_simple_config("BenchAgent");
 
             let _agent = SwarmsAgentBuilder::new_with_model(openai)
@@ -67,7 +68,7 @@ fn bench_batch_agent_initialization(c: &mut Criterion) {
                     let mut agents = Vec::with_capacity(batch_size);
 
                     for i in 0..batch_size {
-                        let openai = create_mock_openai();
+                        let openai = create_mock_model();
                         let config = create_simple_config(&format!("Agent{}", i));
 
                         let agent = SwarmsAgentBuilder::new_with_model(openai)
@@ -106,7 +107,7 @@ fn bench_agents_per_minute(c: &mut Criterion) {
 
                 // Initialize agents for 60 seconds
                 while init_start.elapsed() < Duration::from_secs(60) {
-                    let openai = create_mock_openai();
+                    let openai = create_mock_model();
                     let config = create_simple_config(&format!("SpeedAgent{}", count));
 
                     let _agent = SwarmsAgentBuilder::new_with_model(openai)
@@ -147,7 +148,7 @@ fn bench_concurrent_agent_initialization(c: &mut Criterion) {
                         let handles: Vec<_> = (0..num_concurrent)
                             .map(|i| {
                                 tokio::spawn(async move {
-                                    let openai = create_mock_openai();
+                                    let openai = create_mock_model();
                                     let config =
                                         create_simple_config(&format!("ConcurrentAgent{}", i));
 
@@ -177,7 +178,7 @@ fn bench_different_configurations(c: &mut Criterion) {
     // Minimal configuration
     group.bench_function("minimal_config", |b| {
         b.iter(|| {
-            let openai = create_mock_openai();
+            let openai = create_mock_model();
             let config = AgentConfig::builder()
                 .agent_name("MinimalAgent")
                 .max_loops(1)
@@ -199,7 +200,7 @@ fn bench_different_configurations(c: &mut Criterion) {
     // Full configuration
     group.bench_function("full_config", |b| {
         b.iter(|| {
-            let openai = create_mock_openai();
+            let openai = create_mock_model();
             let config = AgentConfig::builder()
                 .agent_name("FullAgent")
                 .user_name("TestUser")
@@ -231,7 +232,7 @@ fn quick_initialization_rate_test() {
     let test_duration = Duration::from_secs(10); // 10 second test
 
     while start.elapsed() < test_duration {
-        let openai = create_mock_openai();
+        let openai = create_mock_model();
         let config = create_simple_config(&format!("QuickTest{}", count));
 
         let _agent = SwarmsAgentBuilder::new_with_model(openai)

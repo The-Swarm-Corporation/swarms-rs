@@ -12,11 +12,10 @@
 //!     "Content Summarization Agent" -> "Data Analysis Agent";
 //!     "Content Enrichment Agent" -> "Implementation Strategy Agent";
 //! }
-use std::env;
 use std::sync::Arc;
 
 use anyhow::Result;
-use swarms_rs::llm::provider::openai::OpenAI;
+use swarms_rs::llm::ModelRouter;
 use swarms_rs::structs::agent::Agent;
 use swarms_rs::structs::graph_workflow::{DAGWorkflow, Flow};
 
@@ -31,9 +30,7 @@ async fn main() -> Result<()> {
         .finish();
     tracing::subscriber::set_global_default(subscriber)?;
 
-    let base_url = env::var("DEEPSEEK_BASE_URL").unwrap();
-    let api_key = env::var("DEEPSEEK_API_KEY").unwrap();
-    let client = OpenAI::from_url(base_url, api_key).set_model("deepseek-chat");
+    let client = ModelRouter::new("deepseek/deepseek-chat")?;
 
     let data_collection_agent = client
         .agent_builder()

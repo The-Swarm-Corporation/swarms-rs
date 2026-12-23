@@ -3,7 +3,7 @@ use serde::Deserialize;
 
 use crate::agent::SwarmsAgent;
 use crate::llm::Model;
-use crate::llm::provider::openai::OpenAI;
+use crate::llm::ModelRouter;
 use crate::prompts::multi_agent_collab_prompt::MULTI_AGENT_COLLAB_PROMPT;
 use crate::structs::agent::Agent;
 use crate::structs::concurrent_workflow::ConcurrentWorkflow;
@@ -23,9 +23,8 @@ pub enum SwarmType {
 
 /// Configuration model for SwarmsRouter.
 ///
-/// Generic over the agents' model, so agents built on any provider (Anthropic, OpenRouter,
-/// `AnyModel`, ...) can be routed; it defaults to `OpenAI`.
-pub struct SwarmRouterConfig<M = OpenAI>
+/// Generic over the agents' model type, which defaults to `ModelRouter`.
+pub struct SwarmRouterConfig<M = ModelRouter>
 where
     M: Model + Clone + Send + Sync + 'static,
     M::RawCompletionResponse: Clone + Send + Sync,
@@ -55,9 +54,8 @@ where
     pub max_loops: Option<u32>,
 }
 
-// Only for the default model, so `SwarmRouterConfig::default()` keeps inferring `OpenAI`;
-// for other models use `SwarmRouterConfig::with_agents`.
-impl Default for SwarmRouterConfig<OpenAI> {
+// Only for the default model, so `SwarmRouterConfig::default()` can infer it.
+impl Default for SwarmRouterConfig<ModelRouter> {
     fn default() -> Self {
         Self::with_agents(Vec::new())
     }

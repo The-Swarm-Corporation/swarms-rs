@@ -1,8 +1,7 @@
 use dotenv::dotenv;
-use std::env;
 use swarms_rs::{
-    Agent, agent::swarms_agent::SwarmsAgentBuilder, llm::provider::openai::OpenAI,
-    logging::init_logger, structs::agent::AgentConfig,
+    Agent, agent::swarms_agent::SwarmsAgentBuilder, logging::init_logger,
+    structs::agent::AgentConfig,
 };
 
 #[tokio::main]
@@ -11,14 +10,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     init_logger();
 
     dotenv().ok();
-
-    // Set up the OpenAI model (you'll need to set OPENAI_API_KEY)
-    let api_key = env::var("OPENAI_API_KEY").unwrap_or_else(|_| {
-        println!("⚠️  OPENAI_API_KEY not set, using demo key (will show API errors)");
-        "demo-key".to_string()
-    });
-
-    let model = OpenAI::new(api_key).set_model("gpt-4o-mini");
 
     // Create agent configuration with logging-friendly settings
     let config = AgentConfig::builder()
@@ -33,7 +24,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .build();
 
     // Build the agent with comprehensive logging
-    let agent = SwarmsAgentBuilder::new_with_model(model)
+    let agent = SwarmsAgentBuilder::new("openai/gpt-4o-mini")?
         .config((*config).clone())
         .system_prompt("You are a helpful assistant that demonstrates logging capabilities.")
         .build();

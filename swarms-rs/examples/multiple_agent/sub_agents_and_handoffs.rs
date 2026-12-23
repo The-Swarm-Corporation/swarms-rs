@@ -7,7 +7,7 @@
 //! ```
 
 use anyhow::Result;
-use swarms_rs::llm::provider::openrouter::OpenRouter;
+use swarms_rs::llm::ModelRouter;
 use swarms_rs::structs::agent::Agent;
 
 #[tokio::main]
@@ -15,7 +15,7 @@ async fn main() -> Result<()> {
     dotenv::dotenv().ok();
     swarms_rs::logging::init_logger();
 
-    let client = OpenRouter::from_env_with_model("anthropic/claude-opus-5.5");
+    let client = ModelRouter::new("openrouter/anthropic/claude-opus-5.5")?;
 
     // Sub-agent: the coordinator calls it like a tool and uses its answer.
     let researcher = client
