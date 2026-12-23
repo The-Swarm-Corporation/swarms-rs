@@ -3,9 +3,12 @@
 use futures::future::join_all;
 use thiserror::Error;
 
-use crate::structs::{
-    agent::{Agent, AgentError},
-    conversation::{AgentConversation, Role},
+use crate::{
+    prompts::mixture_of_agents_prompt::{aggregator_prompt, next_layer_prompt},
+    structs::{
+        agent::{Agent, AgentError},
+        conversation::{AgentConversation, Role},
+    },
 };
 
 /// Builder for [`MixtureOfAgents`].
@@ -109,18 +112,13 @@ impl MixtureOfAgents {
                 .map(|(agent_name, answer)| format!("### {agent_name}\n{answer}"))
                 .collect::<Vec<_>>()
                 .join("\n\n");
-            prompt = format!(
-                "{task}\n\nOther agents already answered this task. Use what is right in their \
-                 answers, fix what is wrong, and write a better answer of your own.\n\n{answers}"
-            );
+            prompt = next_layer_prompt(&task, &answers);
         }
 
-        let prompt = format!(
-            "Merge the answers below into one complete answer to the task. Settle any \
-             disagreements, drop what is wrong, and don't mention the separate answers.\n\n\
-             Task: {task}\n\nAnswers:\n\n{answers}"
-        );
-        let merged = self.aggregator.answer(prompt).await?;
+        let merged = self
+            .aggregator
+            .answer(aggregator_prompt(&task, &answers))
+            .await?;
         conversation.add(Role::Assistant(self.aggregator.name()), merged);
 
         Ok(conversation)

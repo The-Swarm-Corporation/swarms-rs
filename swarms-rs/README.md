@@ -646,7 +646,7 @@ swarms-rs/
 │   │   │   ├── swarms_router.rs      # Choose a swarm type at runtime
 │   │   │   ├── swarm.rs              # Swarm trait and run metadata shared by all structures
 │   │   │   └── utils.rs
-│   │   ├── prompts/                  # Built-in multi-agent collaboration prompts
+│   │   ├── prompts/                  # Built-in prompts for collaboration and the structures above
 │   │   └── logging.rs
 │   ├── examples/
 │   │   ├── single_agent/             # Agents, tools, MCP, Anthropic, OpenRouter
