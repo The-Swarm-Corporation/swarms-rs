@@ -551,6 +551,46 @@ async fn main() -> anyhow::Result<()> {
 
 Run it with `cargo run --example sub_agents_and_handoffs`. Tool results are kept as `ToolCallOutput` values in the conversation (`Content::ToolCalls`), and `ToolCallOutput::result_as::<T>()` recovers the typed output of a `#[tool]` function.
 
+### HierarchicalSwarm
+
+A director splits the task into orders for its agents, reviews their results, and either assigns more orders or writes the final answer. It picks agents by name and description, and orders given together run at the same time:
+
+```rust
+use swarms_rs::ModelRouter;
+use swarms_rs::structs::hierarchical_swarm::HierarchicalSwarm;
+
+#[tokio::main]
+async fn main() -> anyhow::Result<()> {
+    let model = ModelRouter::new("anthropic/claude-opus-5-5")?;
+    let researcher = model
+        .agent_builder()
+        .agent_name("Researcher")
+        .description("Gathers facts about companies and markets")
+        .build();
+    let analyst = model
+        .agent_builder()
+        .agent_name("Analyst")
+        .description("Compares options and explains the risks")
+        .build();
+
+    let swarm = HierarchicalSwarm::builder(model)
+        .add_agent(Box::new(researcher))
+        .add_agent(Box::new(analyst))
+        .max_loops(3)
+        .build();
+
+    let conversation = swarm.run("Compare the main approaches to AI inference chips.").await?;
+    if let Some(answer) = conversation.history.last() {
+        println!("{}", answer.content);
+    }
+    Ok(())
+}
+```
+
+`max_loops` caps the rounds of orders; the director stops sooner when it is satisfied. A failed order goes back to the director, which can assign it again, and the run fails only if every order did. The director's model must support tool calls. Run the example with `cargo run --example hierarchical_swarm`.
+
+Use `add_sub_agent` instead when one agent should do the work itself and only sometimes ask for help.
+
 
 -----------
 
@@ -599,6 +639,7 @@ swarms-rs/
 │   │   │   ├── graph_workflow.rs         # A DAG of agents with conditional edges
 │   │   │   ├── mixture_of_agents.rs      # Parallel answers merged by an aggregator
 │   │   │   ├── rearrange.rs              # AgentRearrange: flows such as "a -> b, c"
+│   │   │   ├── hierarchical_swarm.rs     # A director that assigns and reviews work
 │   │   │   ├── execute_agent_batch.rs    # Run many tasks across many agents
 │   │   │   │
 │   │   │   │   ── 3. Cascading Systems ──
@@ -627,6 +668,7 @@ swarms-rs/
 | **Concurrent workflows** | Several agents work on the same task in parallel |
 | **Mixture of agents** | Several agents answer the same task, and an aggregator merges their answers |
 | **Graph workflows** | Connect agents in a graph with conditional edges |
+| **Hierarchical swarm** | A director assigns orders to agents, reviews the results and writes the answer |
 | **Agent rearrange** | Describe a flow as a string, such as `"researcher -> writer, editor"` |
 | **Swarm router** | Choose the multi-agent structure at runtime |
 | **Batch execution** | Run many tasks across many agents at once |

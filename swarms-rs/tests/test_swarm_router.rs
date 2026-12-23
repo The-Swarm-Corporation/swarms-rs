@@ -386,6 +386,7 @@ fn test_swarm_type_all_variants() {
         r#""ConcurrentWorkflow""#,
         r#""MixtureOfAgents""#,
         r#""AgentRearrange""#,
+        r#""HierarchicalSwarm""#,
     ];
 
     for variant in variants {
@@ -532,4 +533,71 @@ async fn test_router_accepts_agents_on_any_model() {
     assert!(text.contains("first(Assistant)"), "{text}");
     assert!(text.contains("second(Assistant)"), "{text}");
     assert!(text.contains("echo after"), "{text}");
+}
+
+/// Assigns one order on the first request, then answers.
+#[derive(Clone)]
+struct DirectorModel;
+
+impl swarms_rs::llm::Model for DirectorModel {
+    type RawCompletionResponse = ();
+
+    fn completion(
+        &self,
+        request: swarms_rs::llm::request::CompletionRequest,
+    ) -> futures::future::BoxFuture<
+        '_,
+        Result<swarms_rs::llm::request::CompletionResponse<()>, swarms_rs::llm::CompletionError>,
+    > {
+        use swarms_rs::llm::completion::AssistantContent;
+
+        let is_director = request
+            .tools
+            .iter()
+            .any(|tool| tool.name == "assign_orders");
+        let system_prompt = request.system_prompt.unwrap_or_default();
+        let content = if !is_director {
+            AssistantContent::text("worker result")
+        } else if request.chat_history.is_empty() {
+            assert!(system_prompt.ends_with("Be brief."), "{system_prompt}");
+            let orders =
+                serde_json::json!({ "orders": [{ "agent_name": "worker", "task": "go" }] });
+            AssistantContent::tool_call("1", "assign_orders", orders)
+        } else {
+            AssistantContent::text("final answer")
+        };
+        Box::pin(async move {
+            Ok(swarms_rs::llm::request::CompletionResponse {
+                choice: vec![content],
+                raw_response: (),
+            })
+        })
+    }
+}
+
+#[tokio::test]
+async fn test_router_runs_a_hierarchical_swarm() {
+    let config = |director| {
+        let worker = swarms_rs::agent::SwarmsAgentBuilder::new_with_model(DirectorModel)
+            .agent_name("worker")
+            .build();
+        SwarmRouterConfig {
+            swarm_type: SwarmType::HierarchicalSwarm,
+            rules: Some("Be brief.".to_string()),
+            director,
+            ..SwarmRouterConfig::with_agents(vec![worker])
+        }
+    };
+    assert!(matches!(
+        SwarmRouter::new_with_config(config(None)),
+        Err(SwarmRouterError::ValidationError(_))
+    ));
+
+    let router = SwarmRouter::new_with_config(config(Some(DirectorModel))).unwrap();
+    let results = router.batch_run(vec!["hello".to_string()]).await.unwrap();
+    let conversation = results.get("hello").unwrap();
+    assert_eq!(conversation.history.len(), 4);
+    let worker_reply = conversation.history[2].content.to_string();
+    assert!(worker_reply.ends_with("worker result"), "{worker_reply}");
+    assert!(conversation.to_string().contains("final answer"));
 }

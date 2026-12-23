@@ -9,6 +9,7 @@ use crate::structs::agent::Agent;
 use crate::structs::concurrent_workflow::ConcurrentWorkflow;
 use crate::structs::concurrent_workflow::ConcurrentWorkflowError;
 use crate::structs::conversation::AgentConversation;
+use crate::structs::hierarchical_swarm::{HierarchicalSwarm, HierarchicalSwarmError};
 use crate::structs::mixture_of_agents::{MixtureOfAgents, MixtureOfAgentsError};
 use crate::structs::rearrange::AgentRearrange;
 use crate::structs::sequential_workflow::SequentialWorkflow;
@@ -21,6 +22,7 @@ pub enum SwarmType {
     ConcurrentWorkflow,
     MixtureOfAgents,
     AgentRearrange,
+    HierarchicalSwarm,
 }
 
 /// Configuration model for SwarmsRouter.
@@ -49,13 +51,16 @@ where
     /// Rules to inject in every agent
     pub rules: Option<String>,
 
+    /// Model the director runs on (required when swarm_type is HierarchicalSwarm)
+    pub director: Option<M>,
+
     /// Whether to enable multi-agent collaboration prompts
     pub multi_agent_collab_prompt: bool,
 
     /// Flow pattern for AgentRearrange (only used when swarm_type is AgentRearrange)
     pub flow: Option<String>,
 
-    /// Loops for AgentRearrange, or layers for MixtureOfAgents
+    /// Loops for AgentRearrange, layers for MixtureOfAgents, or the most rounds for HierarchicalSwarm
     pub max_loops: Option<u32>,
 }
 
@@ -81,6 +86,7 @@ where
             agents,
             aggregator: None,
             rules: None,
+            director: None,
             multi_agent_collab_prompt: true,
             flow: None,
             max_loops: None,
@@ -149,11 +155,13 @@ where
 ///     - ConcurrentWorkflow: Executes tasks in parallel
 ///     - MixtureOfAgents: Executes tasks in parallel and merges the answers
 ///     - AgentRearrange: Executes tasks with custom flow patterns
+///     - HierarchicalSwarm: A director splits the task between the agents and reviews their results
 pub enum SwarmRouter {
     SequentialWorkflow(SequentialWorkflow),
     ConcurrentWorkflow(ConcurrentWorkflow),
     MixtureOfAgents(MixtureOfAgents),
     AgentRearrange(AgentRearrange),
+    HierarchicalSwarm(HierarchicalSwarm),
 }
 
 impl SwarmRouter {
@@ -208,6 +216,7 @@ impl SwarmRouter {
     ///  - SwarmRouterError::ConcurrentWorkflow: If fails during execution of concurrent workflow
     ///  - SwarmRouterError::MixtureOfAgentsError: If fails during execution of mixture of agents
     ///  - SwarmRouterError::AgentRearrange: If fails during execution of agent rearrange
+    ///  - SwarmRouterError::HierarchicalSwarmError: If fails during execution of hierarchical swarm
     pub async fn run(&self, task: &str) -> Result<AgentConversation, SwarmRouterError> {
         let result = self.inner_run(task).await;
 
@@ -252,6 +261,7 @@ impl SwarmRouter {
             SwarmRouter::ConcurrentWorkflow(wf) => wf.run(task).await?,
             SwarmRouter::MixtureOfAgents(moa) => moa.run(task).await?,
             SwarmRouter::AgentRearrange(ar) => ar.run_to_conversation(task).await?,
+            SwarmRouter::HierarchicalSwarm(swarm) => swarm.run(task).await?,
         };
         tracing::info!("Swarm completed successfully");
 
@@ -289,6 +299,14 @@ impl SwarmRouter {
                 }
                 results
             },
+            SwarmRouter::HierarchicalSwarm(swarm) => {
+                let results = DashMap::with_capacity(tasks.len());
+                for task in tasks {
+                    let result = swarm.run(task.as_str()).await?;
+                    results.insert(task, result);
+                }
+                results
+            },
         };
         tracing::info!("Swarm completed successfully");
 
@@ -301,6 +319,7 @@ impl SwarmRouter {
             SwarmRouter::ConcurrentWorkflow(_) => SwarmType::ConcurrentWorkflow,
             SwarmRouter::MixtureOfAgents(_) => SwarmType::MixtureOfAgents,
             SwarmRouter::AgentRearrange(_) => SwarmType::AgentRearrange,
+            SwarmRouter::HierarchicalSwarm(_) => SwarmType::HierarchicalSwarm,
         }
     }
 
@@ -365,6 +384,23 @@ impl SwarmRouter {
                 let rearrange = builder.build();
                 SwarmRouter::AgentRearrange(rearrange)
             },
+            SwarmType::HierarchicalSwarm => {
+                let director = config.director.ok_or_else(|| {
+                    SwarmRouterError::ValidationError(
+                        "HierarchicalSwarm needs a director model.".to_string(),
+                    )
+                })?;
+                let mut builder = HierarchicalSwarm::builder(director)
+                    .name(config.name)
+                    .agents(agents)
+                    .instructions(config.rules.unwrap_or_default());
+
+                if let Some(max_loops) = config.max_loops {
+                    builder = builder.max_loops(max_loops);
+                }
+
+                SwarmRouter::HierarchicalSwarm(builder.build())
+            },
         };
 
         Ok(router)
@@ -426,4 +462,7 @@ pub enum SwarmRouterError {
 
     #[error(transparent)]
     AgentRearrangeError(#[from] crate::structs::rearrange::AgentRearrangeError),
+
+    #[error(transparent)]
+    HierarchicalSwarmError(#[from] HierarchicalSwarmError),
 }
