@@ -13,6 +13,9 @@ use crate::{
         completion::{AssistantContent, Message, ToolResultContent, UserContent},
         request::{CompletionRequest, ToolDefinition},
     },
+    prompts::hierarchical_swarm_prompt::{
+        DIRECTOR_PROMPT, first_round_prompt, order_prompt, review_prompt,
+    },
     structs::{
         agent::{Agent, AgentError},
         conversation::{AgentConversation, Role},
@@ -22,14 +25,6 @@ use crate::{
 const DIRECTOR_NAME: &str = "Director";
 const ASSIGN_ORDERS: &str = "assign_orders";
 const MAX_REPLY_ATTEMPTS: u32 = 3;
-const DIRECTOR_PROMPT: &str = "\
-You are the director of a team of agents. You plan the work and review it; your agents do it.
-
-- Give out work only by calling assign_orders. Orders in the same call run at the same time.
-- Give each order to the agent whose description fits it best. An agent can get several orders, or none.
-- An agent sees only the overall task and its own order, so put everything else it needs in the order.
-- When results come back, check them against the task. If something is missing, wrong or failed, assign new orders that fix it.
-- When the results are good enough, reply with the complete final answer as plain text, without calling a tool. Write it for the person who asked, and don't mention the agents.";
 
 trait Director: Send + Sync {
     fn reply(
@@ -170,7 +165,7 @@ impl HierarchicalSwarm {
         conversation.add(Role::User("User".to_string()), task.clone());
 
         let mut history = Vec::new();
-        let mut prompt = Message::user(self.first_prompt(&task));
+        let mut prompt = Message::user(first_round_prompt(&task, &self.team(), self.max_loops));
         let mut any_succeeded = false;
         let mut first_error = None;
 
@@ -215,13 +210,7 @@ impl HierarchicalSwarm {
                 let report = vec![ToolResultContent::text(report.join("\n\n"))];
                 content.push(UserContent::tool_result(call.id.clone(), report));
             }
-            content.push(UserContent::text(match self.max_loops - round {
-                0 => "That was the last round. Reply with the final answer as plain text.".into(),
-                left => format!(
-                    "Review these results. Assign more orders if they are needed ({left} rounds \
-                     left), or reply with the final answer as plain text."
-                ),
-            }));
+            content.push(UserContent::text(review_prompt(self.max_loops - round)));
             prompt = Message::User { content };
         }
 
@@ -257,20 +246,15 @@ impl HierarchicalSwarm {
         self.agents.iter().map(|agent| agent.name())
     }
 
-    fn first_prompt(&self, task: &str) -> String {
-        let team: Vec<String> = self
-            .agents
+    fn team(&self) -> String {
+        self.agents
             .iter()
             .map(|agent| match agent.description() {
                 description if description.is_empty() => format!("- {}", agent.name()),
                 description => format!("- {}: {description}", agent.name()),
             })
-            .collect();
-        format!(
-            "Task: {task}\n\nYour agents:\n{}\n\nYou have at most {} rounds. Assign the first orders.",
-            team.join("\n"),
-            self.max_loops
-        )
+            .collect::<Vec<_>>()
+            .join("\n")
     }
 
     async fn ask(
@@ -395,11 +379,7 @@ impl HierarchicalSwarm {
                     .iter()
                     .find(|agent| agent.name() == order.agent_name)
                     .ok_or(AgentError::NoChoiceFound)?;
-                let prompt = format!(
-                    "You are helping with this task: {task}\n\nYour part of it: {}",
-                    order.task
-                );
-                agent.answer(prompt).await
+                agent.answer(order_prompt(task, &order.task)).await
             }))
         });
         join_all(calls).await
