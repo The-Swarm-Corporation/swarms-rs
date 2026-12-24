@@ -385,6 +385,71 @@ async fn register_tool_rejects_invalid_tool_names() {
     );
 }
 
+struct MismatchedNameTool;
+
+impl Tool for MismatchedNameTool {
+    type Error = TestError;
+    type Args = serde_json::Value;
+    type Output = String;
+
+    const NAME: &'static str = "internal_key";
+
+    fn definition(&self) -> ToolDefinition {
+        ToolDefinition {
+            name: "advertised_name".to_string(),
+            description: "tool whose definition name differs from Tool::NAME".to_string(),
+            parameters: json!({"type": "object", "properties": {}}),
+        }
+    }
+
+    async fn call(&self, _args: Self::Args) -> Result<Self::Output, Self::Error> {
+        Ok("mismatched_ok".to_string())
+    }
+}
+
+#[tokio::test]
+async fn agent_tool_rejects_invalid_tool_names() {
+    let model = ScriptedModel::new(vec![], "done");
+    let agent = SwarmsAgent::new(model.clone(), None)
+        .tool(BadNameTool)
+        .tool(AddNumbers);
+
+    agent.run("hi".to_string()).await.unwrap();
+
+    let offered = model.tools.lock().unwrap()[0].clone();
+    assert!(
+        !offered.contains(&BadNameTool::NAME.to_string()),
+        "invalid tool name reached the model: {offered:?}"
+    );
+    assert!(
+        offered.contains(&"add_numbers".to_string()),
+        "valid tool was not offered: {offered:?}"
+    );
+    assert!(
+        offered.iter().all(|name| is_valid_tool_name(name)),
+        "{offered:?}"
+    );
+}
+
+#[tokio::test]
+async fn agent_tool_keys_impl_by_definition_name() {
+    let model = ScriptedModel::new(
+        vec![Ok(vec![call("1", "advertised_name", json!({}))])],
+        "done",
+    );
+    let agent = SwarmsAgent::new(model.clone(), None).tool(MismatchedNameTool);
+
+    agent.run("hi".to_string()).await.unwrap();
+    let offered = model.tools.lock().unwrap()[0].clone();
+    assert_eq!(offered, vec!["advertised_name".to_string()]);
+
+    let conversation = agent.conversation("hi").unwrap();
+    let outputs: Vec<&ToolCallOutput> = conversation.tool_outputs().collect();
+    assert_eq!(outputs.len(), 1);
+    assert_eq!(outputs[0].name, "advertised_name");
+    assert_eq!(outputs[0].result_as::<String>().unwrap(), "mismatched_ok");
+}
+
 #[tokio::test]
 async fn tool_outputs_are_kept_typed_in_the_conversation() {
     let model = ScriptedModel::new(
