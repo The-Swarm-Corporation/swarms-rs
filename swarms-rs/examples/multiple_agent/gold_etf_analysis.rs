@@ -37,7 +37,10 @@ impl PolygonClient {
                 Ok(data) => return Ok(data),
                 Err(e) => {
                     attempts += 1;
-                    if attempts >= max_retries {
+                    // Permanent failures (bad API key, unknown symbol, malformed
+                    // payload) will never succeed on retry, so fail fast instead
+                    // of sleeping and re-sending a doomed request.
+                    if !e.is_retryable() || attempts >= max_retries {
                         return Err(e);
                     }
                     // Wait before retrying
@@ -59,10 +62,12 @@ impl PolygonClient {
             .map_err(|e| PolygonApiError::HttpError(format!("Request failed: {}", e)))?;
 
         if !response.status().is_success() {
-            return Err(PolygonApiError::HttpError(format!(
-                "API returned status: {}",
-                response.status()
-            )));
+            let status = response.status();
+            return Err(match status.as_u16() {
+                401 | 403 => PolygonApiError::AuthError,
+                429 => PolygonApiError::RateLimitError,
+                _ => PolygonApiError::HttpError(format!("API returned status: {}", status)),
+            });
         }
 
         // Read response body
@@ -558,4 +563,21 @@ pub enum PolygonApiError {
 
     #[error("Symbol not found: {0}")]
     SymbolNotFound(String),
+}
+
+impl PolygonApiError {
+    /// Returns `true` when retrying the request could plausibly succeed.
+    ///
+    /// Transport failures and server-side errors (`HttpError`) as well as rate
+    /// limiting (`RateLimitError`) are transient, while an invalid API key
+    /// (`AuthError`), an unknown symbol (`SymbolNotFound`), or an unparsable
+    /// payload (`JsonError`) are permanent for the same request.
+    pub fn is_retryable(&self) -> bool {
+        match self {
+            PolygonApiError::HttpError(_) | PolygonApiError::RateLimitError => true,
+            PolygonApiError::JsonError(_)
+            | PolygonApiError::AuthError
+            | PolygonApiError::SymbolNotFound(_) => false,
+        }
+    }
 }
