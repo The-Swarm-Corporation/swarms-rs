@@ -7,17 +7,18 @@ use syn::ext::IdentExt;
 use syn::parse::{Parse, ParseStream};
 use syn::punctuated::Punctuated;
 use syn::{Error, Ident, LitStr, Meta, Result, Token};
-use syn::{FnArg, ItemFn, PatType, ReturnType, Type, parse_macro_input};
+use syn::{FnArg, ItemFn, PatType, ReturnType, Type};
 
 #[derive(Debug, Default)]
 struct ToolAttribute {
-    name: Option<String>,
+    name: Option<LitStr>,
     description: Option<String>,
     args: Vec<ArgMeta>,
 }
 
 #[derive(Debug)]
 struct ArgMeta {
+    ident: Ident,
     name: String,
     description: Option<String>,
     required: Option<bool>,
@@ -40,7 +41,7 @@ impl Parse for ToolAttribute {
                     let value = nv.value.clone();
                     let lit_result = syn::parse2::<LitStr>(nv.value.into_token_stream());
                     match (ident.to_string().as_str(), lit_result) {
-                        ("name", Ok(lit)) => attr.name = Some(lit.value()),
+                        ("name", Ok(lit)) => attr.name = Some(lit),
                         ("description", Ok(lit)) => attr.description = Some(lit.value()),
                         (_, Err(e)) => {
                             return Err(Error::new_spanned(
@@ -78,8 +79,10 @@ impl Parse for ToolAttribute {
 
 impl Parse for ArgMeta {
     fn parse(input: ParseStream) -> Result<Self> {
+        let ident = input.parse::<Ident>()?;
         let mut arg = ArgMeta {
-            name: input.parse::<Ident>()?.to_string().trim().to_owned(),
+            name: ident.to_string().trim().to_owned(),
+            ident,
             description: None,
             required: None,
         };
@@ -190,7 +193,9 @@ fn get_json_type(ty: &Type) -> TokenStream2 {
     }
     match ty {
         Type::Path(type_path) => {
-            let segment = type_path.path.segments.last().expect("empty type path");
+            let Some(segment) = type_path.path.segments.last() else {
+                return quote! { "type": "object" };
+            };
             let type_name = segment.ident.to_string();
 
             // Handle Vec types
@@ -234,7 +239,9 @@ fn get_json_type(ty: &Type) -> TokenStream2 {
 fn is_custom_struct(ty: &Type) -> bool {
     match ty {
         Type::Path(type_path) => {
-            let segment = type_path.path.segments.last().expect("empty type path");
+            let Some(segment) = type_path.path.segments.last() else {
+                return false;
+            };
             let type_name = segment.ident.to_string();
 
             // Check if it's a Vec<T>
@@ -281,12 +288,18 @@ fn mentions_ident(tokens: TokenStream2, ident: &Ident) -> bool {
 }
 
 pub fn tool_impl(attr: TokenStream, item: TokenStream) -> TokenStream {
-    let tool_attr = parse_macro_input!(attr as ToolAttribute);
-    let input_fn = parse_macro_input!(item as ItemFn);
+    expand_tool(attr.into(), item.into())
+        .unwrap_or_else(Error::into_compile_error)
+        .into()
+}
+
+fn expand_tool(attr: TokenStream2, item: TokenStream2) -> Result<TokenStream2> {
+    let tool_attr: ToolAttribute = syn::parse2(attr)?;
+    let input_fn: ItemFn = syn::parse2(item)?;
 
     let fn_name = &input_fn.sig.ident;
-    let tool_name = match tool_attr.name {
-        Some(name) => name,
+    let tool_name = match &tool_attr.name {
+        Some(lit) => lit.value(),
         None => input_fn.sig.ident.unraw().to_string(),
     };
     // OpenAI and Anthropic reject any other tool name with a 400 on every request.
@@ -296,59 +309,59 @@ pub fn tool_impl(attr: TokenStream, item: TokenStream) -> TokenStream {
             .chars()
             .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-');
     if !valid_name {
-        return Error::new_spanned(
-            &input_fn.sig.ident,
-            format!(
-                "tool name `{tool_name}` must be 1-64 characters of ASCII letters, digits, `_` or `-`; set a valid one with #[tool(name = \"...\")]"
-            ),
-        )
-        .to_compile_error()
-        .into();
+        let msg = format!(
+            "tool name `{tool_name}` must be 1-64 characters of ASCII letters, digits, `_` or `-`; set a valid one with #[tool(name = \"...\")]"
+        );
+        return Err(match &tool_attr.name {
+            Some(lit) => Error::new_spanned(lit, msg),
+            None => Error::new_spanned(&input_fn.sig.ident, msg),
+        });
     }
 
     let struct_name = quote::format_ident!("{}Tool", to_pascal_case(&tool_name));
     let static_name = quote::format_ident!("{}", to_pascal_case(&tool_name));
 
-    // Extract return type: Result<T, E>, matched on the last path segment so
-    // `std::result::Result<T, E>` works. The error type must be spelled out: aliases such
-    // as `io::Result<T>` hide it from the macro.
     const RETURN_TYPE_ERROR: &str = "Function must return `Result<T, E>` with an explicit error type (type aliases such as `io::Result<T>` are not supported)";
     let (return_type, error_type) = if let ReturnType::Type(_, ty) = &input_fn.sig.output {
         let Type::Path(type_path) = ty.as_ref() else {
-            panic!("{RETURN_TYPE_ERROR}");
+            return Err(Error::new_spanned(ty, RETURN_TYPE_ERROR));
         };
-        let segment = type_path
-            .path
-            .segments
-            .last()
-            .expect("empty return type path");
+        let Some(segment) = type_path.path.segments.last() else {
+            return Err(Error::new_spanned(ty, RETURN_TYPE_ERROR));
+        };
         if segment.ident != "Result" {
-            panic!("{RETURN_TYPE_ERROR}");
+            return Err(Error::new_spanned(ty, RETURN_TYPE_ERROR));
         }
         let syn::PathArguments::AngleBracketed(args) = &segment.arguments else {
-            panic!("{RETURN_TYPE_ERROR}");
+            return Err(Error::new_spanned(ty, RETURN_TYPE_ERROR));
         };
         match args.args.iter().collect::<Vec<_>>().as_slice() {
             [syn::GenericArgument::Type(t), syn::GenericArgument::Type(e)] => (t, e.clone()),
-            _ => panic!("{RETURN_TYPE_ERROR}"),
+            _ => return Err(Error::new_spanned(ty, RETURN_TYPE_ERROR)),
         }
     } else {
-        panic!("Function must return a Result")
+        return Err(Error::new_spanned(
+            &input_fn.sig,
+            "Function must return a Result",
+        ));
     };
 
-    let args: Vec<(&Ident, &Type)> = input_fn
-        .sig
-        .inputs
-        .iter()
-        .filter_map(|arg| match arg {
+    let mut args: Vec<(&Ident, &Type)> = Vec::new();
+    for arg in &input_fn.sig.inputs {
+        match arg {
             FnArg::Typed(PatType { pat, ty, .. }) => match pat.as_ref() {
                 // Only the identifier is reused, so `mut x` becomes a plain `x` field.
-                syn::Pat::Ident(pat_ident) => Some((&pat_ident.ident, ty.as_ref())),
-                _ => panic!("Only simple identifiers are supported in tool arguments"),
+                syn::Pat::Ident(pat_ident) => args.push((&pat_ident.ident, ty.as_ref())),
+                _ => {
+                    return Err(Error::new_spanned(
+                        pat,
+                        "Only simple identifiers are supported in tool arguments",
+                    ));
+                }
             },
-            FnArg::Receiver(_) => None,
-        })
-        .collect();
+            FnArg::Receiver(_) => {}
+        }
+    }
 
     let arg_names: Vec<_> = args.iter().map(|(ident, _)| *ident).collect();
     let arg_types: Vec<_> = args.iter().map(|(_, ty)| *ty).collect();
@@ -361,45 +374,58 @@ pub fn tool_impl(attr: TokenStream, item: TokenStream) -> TokenStream {
 
     let is_struct_args = arg_types.iter().any(|ty| is_custom_struct(ty));
 
-    // if arg is struct,  it should be the only arg
+    // A struct argument must be the only argument.
     if is_struct_args && arg_types.len() != 1 {
-        panic!("Struct args must be the only arg");
+        return Err(Error::new_spanned(
+            &input_fn.sig.inputs,
+            "Struct args must be the only arg",
+        ));
     }
 
-    // Validate that optional arguments are Option types
+    // Validate that optional arguments are Option types.
     for arg in &tool_attr.args {
-        if let Some(false) = arg.required {
-            // Find the corresponding argument type
-            if let Some((_, ty)) = args.iter().find(|(ident, _)| **ident == arg.name)
-                && !is_option(ty)
-            {
-                panic!(
+        if let Some(false) = arg.required
+            && let Some((_, ty)) = args.iter().find(|(ident, _)| **ident == arg.name)
+            && !is_option(ty)
+        {
+            return Err(Error::new_spanned(
+                ty,
+                format!(
                     "Argument '{}' is marked as optional (required = false) but is not an Option type",
                     arg.name
-                );
-            }
+                ),
+            ));
         }
     }
 
-    // arg attributes must be one of the function arguments
+    // Reject arg attributes that do not match a function argument.
     for arg in &tool_attr.args {
         if !arg_names.iter().any(|ident| **ident == arg.name) {
-            panic!("Argument {} not found in function arguments", arg.name);
+            return Err(Error::new_spanned(
+                &arg.ident,
+                format!("Argument {} not found in function arguments", arg.name),
+            ));
         }
     }
 
-    // arg attributes must have a description
+    // Require every arg attribute to specify a description.
     for arg in &tool_attr.args {
         if arg.description.is_none() {
-            panic!("Argument {} must have a description", arg.name);
+            return Err(Error::new_spanned(
+                &arg.ident,
+                format!("Argument {} must have a description", arg.name),
+            ));
         }
     }
 
-    // an arg can not appear more than once, otherwise will panic
+    // Reject duplicate arg attributes.
     let mut arg_names_set = std::collections::HashSet::new();
     for arg in &tool_attr.args {
         if arg_names_set.contains(&arg.name) {
-            panic!("Argument {} appears more than once", arg.name);
+            return Err(Error::new_spanned(
+                &arg.ident,
+                format!("Argument {} appears more than once", arg.name),
+            ));
         }
         arg_names_set.insert(arg.name.clone());
     }
@@ -527,5 +553,195 @@ pub fn tool_impl(attr: TokenStream, item: TokenStream) -> TokenStream {
         pub static #static_name: #struct_name = #struct_name;
     };
 
-    expanded.into()
+    Ok(expanded)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::expand_tool;
+    use quote::quote;
+
+    #[test]
+    fn valid_tool_expands() {
+        let attr = quote!(
+            description = "Add two numbers",
+            arg(a, description = "First"),
+            arg(b, description = "Second", required = false)
+        );
+        let item = quote!(
+            fn add(a: i64, b: Option<i64>) -> Result<i64, MyError> {
+                Ok(a + b.unwrap_or(0))
+            }
+        );
+        assert!(expand_tool(attr, item).is_ok());
+    }
+
+    #[test]
+    fn missing_return_type_returns_syn_error() {
+        let err = expand_tool(
+            quote!(),
+            quote!(
+                fn no_return() {}
+            ),
+        )
+        .unwrap_err();
+        assert!(err.to_string().contains("Function must return a Result"));
+    }
+
+    #[test]
+    fn non_path_return_type_returns_syn_error() {
+        let err = expand_tool(
+            quote!(),
+            quote!(
+                fn tuple_ret() -> (i32, i32) {
+                    (1, 2)
+                }
+            ),
+        )
+        .unwrap_err();
+        assert!(err.to_string().contains("Result<T, E>"));
+    }
+
+    #[test]
+    fn non_result_return_type_returns_syn_error() {
+        let err = expand_tool(
+            quote!(),
+            quote!(
+                fn string_ret() -> String {
+                    String::new()
+                }
+            ),
+        )
+        .unwrap_err();
+        assert!(err.to_string().contains("Result<T, E>"));
+    }
+
+    #[test]
+    fn result_alias_without_error_type_returns_syn_error() {
+        let err = expand_tool(
+            quote!(),
+            quote!(
+                fn alias_ret() -> io::Result<String> {
+                    Ok(String::new())
+                }
+            ),
+        )
+        .unwrap_err();
+        assert!(err.to_string().contains("Result<T, E>"));
+    }
+
+    #[test]
+    fn bare_result_without_angle_brackets_returns_syn_error() {
+        let err = expand_tool(
+            quote!(),
+            quote!(
+                fn bare_ret() -> Result {
+                    todo!()
+                }
+            ),
+        )
+        .unwrap_err();
+        assert!(err.to_string().contains("Result<T, E>"));
+    }
+
+    #[test]
+    fn non_ident_argument_pattern_returns_syn_error() {
+        let err = expand_tool(
+            quote!(),
+            quote!(
+                fn destructure((a, b): (i32, i32)) -> Result<i32, MyError> {
+                    Ok(a + b)
+                }
+            ),
+        )
+        .unwrap_err();
+        assert!(err.to_string().contains("Only simple identifiers"));
+    }
+
+    #[test]
+    fn struct_arg_with_extra_arg_returns_syn_error() {
+        let err = expand_tool(
+            quote!(),
+            quote!(
+                fn mixed(req: MyStruct, extra: String) -> Result<String, MyError> {
+                    Ok(extra)
+                }
+            ),
+        )
+        .unwrap_err();
+        assert!(err.to_string().contains("Struct args must be the only arg"));
+    }
+
+    #[test]
+    fn optional_flag_on_non_option_arg_returns_syn_error() {
+        let err = expand_tool(
+            quote!(arg(x, description = "value", required = false)),
+            quote!(
+                fn bad_opt(x: i32) -> Result<i32, MyError> {
+                    Ok(x)
+                }
+            ),
+        )
+        .unwrap_err();
+        assert!(err.to_string().contains("not an Option type"));
+    }
+
+    #[test]
+    fn unknown_arg_attribute_returns_syn_error() {
+        let err = expand_tool(
+            quote!(arg(missing, description = "nope")),
+            quote!(
+                fn f(x: i32) -> Result<i32, MyError> {
+                    Ok(x)
+                }
+            ),
+        )
+        .unwrap_err();
+        assert!(err.to_string().contains("Argument missing not found"));
+    }
+
+    #[test]
+    fn arg_without_description_returns_syn_error() {
+        let err = expand_tool(
+            quote!(arg(x)),
+            quote!(
+                fn f(x: i32) -> Result<i32, MyError> {
+                    Ok(x)
+                }
+            ),
+        )
+        .unwrap_err();
+        assert!(err.to_string().contains("must have a description"));
+    }
+
+    #[test]
+    fn duplicate_arg_attribute_returns_syn_error() {
+        let err = expand_tool(
+            quote!(
+                arg(x, description = "first"),
+                arg(x, description = "second")
+            ),
+            quote!(
+                fn f(x: i32) -> Result<i32, MyError> {
+                    Ok(x)
+                }
+            ),
+        )
+        .unwrap_err();
+        assert!(err.to_string().contains("appears more than once"));
+    }
+
+    #[test]
+    fn invalid_tool_name_returns_syn_error() {
+        let err = expand_tool(
+            quote!(name = "bad name!"),
+            quote!(
+                fn f() -> Result<(), MyError> {
+                    Ok(())
+                }
+            ),
+        )
+        .unwrap_err();
+        assert!(err.to_string().contains("tool name `bad name!`"));
+    }
 }
