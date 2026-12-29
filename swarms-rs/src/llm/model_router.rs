@@ -503,6 +503,15 @@ impl ModelRouterBuilder {
                 }
             }
         }
+        if endpoint
+            .host_str()
+            .is_some_and(|host| host.eq_ignore_ascii_case("api.perplexity.ai"))
+        {
+            headers.insert(
+                HeaderName::from_static("x-pplx-integration"),
+                HeaderValue::from_static("swarms-rs"),
+            );
+        }
         for (name, value) in &self.headers {
             let header_name = HeaderName::from_bytes(name.as_bytes()).map_err(|e| {
                 ModelRouterError::InvalidHeader {
